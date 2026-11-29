@@ -617,6 +617,31 @@
     }
 
     const RECEIPT_IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'heic'];
+    let receiptBlobUrl = null;
+
+    function releaseReceiptBlob() {
+      if (receiptBlobUrl) {
+        URL.revokeObjectURL(receiptBlobUrl);
+        receiptBlobUrl = null;
+      }
+    }
+
+    // A PDF in an <iframe> swallows its own 404 — the frame just shows the
+    // browser's error page and fires nothing we can hear. So pull the object
+    // down ourselves first: a response we can read proves the file is really
+    // there, and rendering from the blob costs no second request.
+    // Three outcomes: blobUrl (alive), status (the vault answered, file gone),
+    // or unverified (the check could not run, e.g. CORS — no evidence either
+    // way, so fall back to the signed link rather than cry dead).
+    async function fetchReceiptObject(url) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return { status: res.status };
+        return { blobUrl: URL.createObjectURL(await res.blob()) };
+      } catch (e) {
+        return { unverified: e.message || 'the request could not be made' };
+      }
+    }
 
     async function viewReceipt(id) {
       const inv = allInvestments.find(i => i.id === id);
@@ -627,6 +652,7 @@
       document.getElementById('receiptMeta').textContent =
         `${inv.vault_ref} • ${inv.profiles?.full_name || 'Investor'} • ${php(inv.principal_php)} via ${inv.payment_method} (ref ${inv.payment_reference})`;
       open.classList.add('hidden');
+      releaseReceiptBlob();
       body.innerHTML = '<span class="text-slate-400">Generating signed link…</span>';
       document.getElementById('receiptModal').classList.remove('hidden');
 
@@ -652,15 +678,36 @@
       open.classList.remove('hidden');
       const ext = (inv.receipt_path.split('.').pop() || '').toLowerCase();
 
-      if (RECEIPT_IMAGE_TYPES.includes(ext)) {
-        body.innerHTML = `<img src="${url}" alt="Transfer receipt for ${inv.vault_ref}" class="max-h-[70vh] w-auto rounded-lg" onerror="receiptRenderFailed('${inv.id}')" />`;
-      } else if (ext === 'pdf') {
-        body.innerHTML = `<iframe src="${url}" title="Transfer receipt for ${inv.vault_ref}" class="w-full h-[70vh] rounded-lg bg-white"></iframe>`;
-      } else {
+      const isImage = RECEIPT_IMAGE_TYPES.includes(ext);
+      const isPdf = ext === 'pdf';
+
+      if (!isImage && !isPdf) {
         body.innerHTML = `<span class="text-slate-300">This receipt is a .${ext} file, which cannot be previewed here. Use Open Full Size to download it.</span>`;
+        await logReceiptAccess(inv, 'ok');
+        return;
       }
 
-      await logReceiptAccess(inv, 'ok');
+      body.innerHTML = '<span class="text-slate-400">Retrieving receipt from the vault…</span>';
+      const object = await fetchReceiptObject(url);
+
+      if (object.status) {
+        body.innerHTML = `<span class="text-rose-400">The vault issued a link but would not serve the file (HTTP ${object.status}). It may have been removed from the bucket.</span>`;
+        open.classList.add('hidden');
+        await logReceiptAccess(inv, 'render_failed', 'HTTP ' + object.status);
+        return;
+      }
+
+      receiptBlobUrl = object.blobUrl || null;
+      const src = object.blobUrl || url;
+
+      if (isImage) {
+        body.innerHTML = `<img src="${src}" alt="Transfer receipt for ${inv.vault_ref}" class="max-h-[70vh] w-auto rounded-lg" onerror="receiptRenderFailed('${inv.id}')" />`;
+      } else {
+        body.innerHTML = `<iframe src="${src}" title="Transfer receipt for ${inv.vault_ref}" class="w-full h-[70vh] rounded-lg bg-white"></iframe>`;
+      }
+
+      await logReceiptAccess(inv, 'ok',
+        object.unverified ? 'served unverified: ' + object.unverified : undefined);
     }
 
     async function receiptRenderFailed(id) {
@@ -676,6 +723,7 @@
       document.getElementById('receiptModal').classList.add('hidden');
       document.getElementById('receiptBody').innerHTML = '';
       document.getElementById('receiptOpen').href = '#';
+      releaseReceiptBlob();
     }
 
     document.addEventListener('keydown', (e) => {
