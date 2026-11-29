@@ -245,7 +245,7 @@
         </div>
       </div>
       <div id="receiptBody" class="rounded-xl bg-slate-900 border border-slate-800 min-h-[220px] flex items-center justify-center p-3 text-xs text-slate-400"></div>
-      <p class="text-[11px] text-slate-500">Served from the private vault over a signed link that expires in 2 minutes. Receipts are confidential KYC/AML evidence and every view is written to the audit ledger.</p>
+      <p class="text-[11px] text-slate-500">Served from the private vault over a signed link that expires in 2 minutes. Receipts are confidential KYC/AML evidence; every view and every failed attempt is written to the audit ledger.</p>
     </div>
   </div>
 
@@ -602,6 +602,20 @@
       `).join('');
     }
 
+    // Every attempt to open a receipt is recorded, successful or not, so the
+    // ledger shows who reached for which piece of KYC/AML evidence and whether
+    // the vault actually served it.
+    async function logReceiptAccess(inv, outcome, detail) {
+      const metadata = { vault_ref: inv.vault_ref, receipt_path: inv.receipt_path || null, outcome };
+      if (detail) metadata.detail = detail;
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        investment_id: inv.id,
+        action: outcome === 'ok' ? 'RECEIPT_VIEWED' : 'RECEIPT_VIEW_FAILED',
+        metadata
+      });
+    }
+
     const RECEIPT_IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'heic'];
 
     async function viewReceipt(id) {
@@ -618,6 +632,7 @@
 
       if (!inv.receipt_path) {
         body.innerHTML = '<span class="text-amber-300">No receipt was attached to this deposit.</span>';
+        await logReceiptAccess(inv, 'no_receipt_attached');
         return;
       }
 
@@ -626,7 +641,9 @@
         .createSignedUrl(inv.receipt_path, 120);
 
       if (error || !data || !data.signedUrl) {
-        body.innerHTML = `<span class="text-rose-400">Could not open the receipt: ${error ? error.message : 'no link was returned'}</span>`;
+        const reason = error ? error.message : 'no link was returned';
+        body.innerHTML = `<span class="text-rose-400">Could not open the receipt: ${reason}</span>`;
+        await logReceiptAccess(inv, 'signed_url_failed', reason);
         return;
       }
 
@@ -636,19 +653,22 @@
       const ext = (inv.receipt_path.split('.').pop() || '').toLowerCase();
 
       if (RECEIPT_IMAGE_TYPES.includes(ext)) {
-        body.innerHTML = `<img src="${url}" alt="Transfer receipt for ${inv.vault_ref}" class="max-h-[70vh] w-auto rounded-lg" />`;
+        body.innerHTML = `<img src="${url}" alt="Transfer receipt for ${inv.vault_ref}" class="max-h-[70vh] w-auto rounded-lg" onerror="receiptRenderFailed('${inv.id}')" />`;
       } else if (ext === 'pdf') {
         body.innerHTML = `<iframe src="${url}" title="Transfer receipt for ${inv.vault_ref}" class="w-full h-[70vh] rounded-lg bg-white"></iframe>`;
       } else {
         body.innerHTML = `<span class="text-slate-300">This receipt is a .${ext} file, which cannot be previewed here. Use Open Full Size to download it.</span>`;
       }
 
-      await sb.from('audit_logs').insert({
-        actor_id: currentUser.id,
-        investment_id: inv.id,
-        action: 'RECEIPT_VIEWED',
-        metadata: { vault_ref: inv.vault_ref, receipt_path: inv.receipt_path }
-      });
+      await logReceiptAccess(inv, 'ok');
+    }
+
+    async function receiptRenderFailed(id) {
+      const inv = allInvestments.find(i => i.id === id);
+      if (!inv) return;
+      document.getElementById('receiptBody').innerHTML =
+        '<span class="text-rose-400">The vault issued a link but the file could not be loaded. It may have been removed, or the link expired before it was fetched.</span>';
+      await logReceiptAccess(inv, 'render_failed');
     }
 
     function closeReceipt(event) {
