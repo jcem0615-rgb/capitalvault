@@ -195,3 +195,13 @@ create index if not exists audit_logs_created_at_idx
 
 create index if not exists audit_logs_action_created_at_idx
   on public.audit_logs (action, created_at desc);
+
+-- 13. Failure Lookup Index
+-- The ledger viewer's Failures filter matches on a trailing wildcard
+-- (action like '%FAILED'), which no ordinary btree index on action can
+-- serve. A partial index carrying the same predicate does: it holds only
+-- the failure rows, already ordered newest-first, so the query reads them
+-- directly instead of walking the whole ledger discarding successes.
+create index if not exists audit_logs_failures_idx
+  on public.audit_logs (created_at desc)
+  where action like '%FAILED';
