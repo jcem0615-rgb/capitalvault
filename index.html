@@ -26,6 +26,7 @@
       </div>
       <div id="userHeader" class="hidden flex items-center gap-3">
         <span id="userBadge" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300"></span>
+        <span id="kycBadge"></span>
         <button onclick="signOut()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Sign Out</button>
       </div>
     </header>
@@ -168,7 +169,41 @@
       </div>
 
       <!-- ADMIN VIEW -->
-      <div id="adminView" class="hidden glass rounded-2xl p-6 space-y-4">
+      <div id="adminView" class="hidden space-y-6">
+        <!-- Investor KYC Registry -->
+        <div class="glass rounded-2xl p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-white">Investor KYC Registry</h2>
+              <p class="text-xs text-slate-400">Confirm identity before any capital is locked. <span id="kycPendingCount" class="text-amber-300"></span></p>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="setKycFilter('pending')" id="kycFilterPending" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">Awaiting Review</button>
+              <button onclick="setKycFilter('all')" id="kycFilterAll" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">All Accounts</button>
+              <button onclick="loadKycRegistry()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-2.5">Investor</th>
+                  <th>Contact</th>
+                  <th>NDA Accepted</th>
+                  <th>Registered</th>
+                  <th>Capital Held</th>
+                  <th>KYC</th>
+                  <th>Decision</th>
+                </tr>
+              </thead>
+              <tbody id="kycTableBody" class="divide-y divide-slate-800/80"></tbody>
+            </table>
+          </div>
+          <p id="kycMsg" class="text-xs"></p>
+        </div>
+
+        <!-- Treasury Verification & Payout Queue -->
+        <div class="glass rounded-2xl p-6 space-y-4">
         <div class="flex items-center justify-between">
           <h2 class="text-base font-semibold text-white">Treasury Verification &amp; Payout Queue</h2>
           <button onclick="loadAllInvestments()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
@@ -190,6 +225,7 @@
             <tbody id="adminTableBody" class="divide-y divide-slate-800/80"></tbody>
           </table>
         </div>
+        </div>
       </div>
     </main>
   </div>
@@ -205,6 +241,9 @@
     let authMode = 'login';
     let durationUnit = 'months';
     let myPositions = [];
+    let allInvestments = [];
+    let allProfiles = [];
+    let kycFilter = 'pending';
     let yieldTiers = [
       { min_months: 3, max_months: 5, monthly_rate_pct: 1.5 },
       { min_months: 6, max_months: 11, monthly_rate_pct: 2.0 },
@@ -412,16 +451,122 @@
       a.click();
     }
 
+    const KYC_STYLES = {
+      pending:  'bg-amber-500/15 text-amber-300 border border-amber-500/30',
+      verified: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+      rejected: 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+    };
+
+    function kycChip(status) {
+      const s = status || 'pending';
+      return `<span class="text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wide ${KYC_STYLES[s] || KYC_STYLES.pending}">${s}</span>`;
+    }
+
+    function setKycFilter(filter) {
+      kycFilter = filter;
+      renderKycRegistry();
+    }
+
+    async function loadKycRegistry() {
+      const msg = document.getElementById('kycMsg');
+      const { data, error } = await sb.from('profiles').select('*').order('created_at', { ascending: false });
+      if (error) {
+        msg.className = 'text-xs text-rose-400';
+        msg.textContent = 'Could not load the KYC registry: ' + error.message;
+        return;
+      }
+      msg.textContent = '';
+      allProfiles = data || [];
+      renderKycRegistry();
+    }
+
+    function renderKycRegistry() {
+      const pendingCount = allProfiles.filter(p => (p.kyc_status || 'pending') === 'pending').length;
+      document.getElementById('kycPendingCount').textContent =
+        pendingCount ? `${pendingCount} awaiting review.` : 'Nothing awaiting review.';
+      document.getElementById('kycFilterPending').className = kycFilter === 'pending'
+        ? 'px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white'
+        : 'px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300';
+      document.getElementById('kycFilterAll').className = kycFilter === 'all'
+        ? 'px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white'
+        : 'px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300';
+
+      const rows = kycFilter === 'all'
+        ? allProfiles
+        : allProfiles.filter(p => (p.kyc_status || 'pending') === 'pending');
+
+      const tbody = document.getElementById('kycTableBody');
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-4 text-center text-slate-500">No accounts in this view.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = rows.map(p => {
+        const status = p.kyc_status || 'pending';
+        const held = allInvestments
+          .filter(i => i.investor_id === p.id && ['locked', 'matured', 'disbursed'].includes(i.status))
+          .reduce((sum, i) => sum + Number(i.principal_php), 0);
+        const nda = p.nda_accepted_at ? new Date(p.nda_accepted_at).toLocaleDateString('en-PH') : '—';
+        const joined = p.created_at ? new Date(p.created_at).toLocaleDateString('en-PH') : '—';
+        const roleChip = p.role === 'admin'
+          ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 ml-1">ADMIN</span>` : '';
+        return `
+          <tr>
+            <td class="py-3 text-white">${p.full_name || '—'}${roleChip}</td>
+            <td>${p.email || '—'}<br><span class="text-slate-500">${p.phone || 'No mobile on file'}</span></td>
+            <td class="text-slate-400">${nda}</td>
+            <td class="text-slate-400">${joined}</td>
+            <td class="${held > 0 ? 'text-emerald-400 font-semibold' : 'text-slate-500'}">${held > 0 ? php(held) : '—'}</td>
+            <td>${kycChip(status)}</td>
+            <td class="space-x-1 whitespace-nowrap">
+              ${status !== 'verified' ? `<button onclick="setKyc('${p.id}','verified')" class="px-2 py-1 rounded bg-emerald-600 text-white">Verify</button>` : ''}
+              ${status !== 'rejected' ? `<button onclick="setKyc('${p.id}','rejected')" class="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>` : ''}
+              ${status !== 'pending' ? `<button onclick="setKyc('${p.id}','pending')" class="px-2 py-1 rounded bg-slate-700 text-slate-200">Reopen</button>` : ''}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function setKyc(id, status) {
+      const profile = allProfiles.find(p => p.id === id);
+      if (!profile) return;
+      const previous = profile.kyc_status || 'pending';
+      const verb = status === 'verified' ? 'VERIFY' : status === 'rejected' ? 'REJECT' : 'REOPEN';
+      if (!confirm(`${verb} KYC for ${profile.full_name} (${profile.email})?\n\nCurrent status: ${previous.toUpperCase()}\nThis decision is written to the audit ledger.`)) return;
+
+      const msg = document.getElementById('kycMsg');
+      const { error } = await sb.from('profiles').update({ kyc_status: status }).eq('id', id);
+      if (error) {
+        msg.className = 'text-xs text-rose-400';
+        msg.textContent = 'KYC update failed: ' + error.message;
+        return;
+      }
+
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        action: 'KYC_' + status.toUpperCase(),
+        metadata: { investor_id: id, email: profile.email, previous_status: previous }
+      });
+
+      await loadKycRegistry();
+      loadAllInvestments();
+      msg.className = 'text-xs text-emerald-400';
+      msg.textContent = `${profile.full_name} is now ${status.toUpperCase()}.`;
+    }
+
     async function loadAllInvestments() {
       const { data } = await sb.from('vault_investments')
-        .select('*, profiles!vault_investments_investor_id_fkey(full_name, email)')
+        .select('*, profiles!vault_investments_investor_id_fkey(full_name, email, kyc_status)')
         .order('created_at', { ascending: false });
 
+      allInvestments = data || [];
+      if (allProfiles.length) renderKycRegistry();
       const tbody = document.getElementById('adminTableBody');
       tbody.innerHTML = (data || []).map(r => `
         <tr>
           <td class="py-3 font-mono text-white">${r.vault_ref}</td>
-          <td>${r.profiles?.full_name || 'N/A'}<br><span class="text-slate-500">${r.profiles?.email || ''}</span></td>
+          <td>${r.profiles?.full_name || 'N/A'}<br><span class="text-slate-500">${r.profiles?.email || ''}</span><br>${kycChip(r.profiles?.kyc_status)}</td>
           <td>${php(r.principal_php)}</td>
           <td>${r.duration_months}m (${r.monthly_rate_pct}%)</td>
           <td class="text-emerald-400 font-semibold">${php(r.net_payout_php)}</td>
@@ -436,6 +581,12 @@
     }
 
     async function approveDeposit(id, months) {
+      const investment = allInvestments.find(i => i.id === id);
+      const kyc = investment?.profiles?.kyc_status || 'pending';
+      if (kyc !== 'verified') {
+        alert(`Cannot lock this allocation.\n\nKYC for ${investment?.profiles?.full_name || 'this investor'} is ${kyc.toUpperCase()}, not VERIFIED.\n\nClear them in the Investor KYC Registry above, then approve.`);
+        return;
+      }
       const now = new Date();
       const maturity = new Date(now);
       maturity.setMonth(maturity.getMonth() + months);
@@ -474,7 +625,7 @@
     function switchView(view) {
       document.getElementById('investorView').classList.toggle('hidden', view !== 'investor');
       document.getElementById('adminView').classList.toggle('hidden', view !== 'admin');
-      if (view === 'admin') loadAllInvestments();
+      if (view === 'admin') { loadKycRegistry(); loadAllInvestments(); }
     }
 
     sb.auth.onAuthStateChange(async (_event, session) => {
@@ -487,6 +638,7 @@
       const { data: profile } = await sb.from('profiles').select('*').eq('id', currentUser.id).single();
       currentProfile = profile;
       document.getElementById('userBadge').textContent = `${profile.full_name} (${profile.role.toUpperCase()})`;
+      document.getElementById('kycBadge').innerHTML = 'KYC ' + kycChip(profile.kyc_status);
 
       if (profile.role === 'admin') {
         document.getElementById('adminBanner').classList.remove('hidden');
