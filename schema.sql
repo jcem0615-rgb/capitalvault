@@ -129,3 +129,40 @@ create policy "Investors and admins view receipts" on storage.objects
     bucket_id = 'payment-receipts'
     and (auth.uid()::text = (storage.foldername(name))[1] or public.is_admin())
   );
+
+-- 10. Server-Side Yield Enforcement
+-- RLS alone only constrains investor_id and status on insert, so a crafted
+-- request could post any monthly_rate_pct it liked. This trigger ignores the
+-- client-supplied economics and recomputes them from yield_tiers, making the
+-- rate, gross interest, withholding tax and net payout authoritative in the
+-- database. Insert-only: admin lifecycle updates (lock, mature, disburse)
+-- are left untouched.
+create or replace function public.enforce_yield_tier()
+returns trigger as $$
+declare
+  tier_rate numeric(5,2);
+  wht_rate constant numeric := 0.20;  -- BIR final withholding tax on interest
+begin
+  select monthly_rate_pct into tier_rate
+    from public.yield_tiers
+   where new.duration_months between min_months and max_months
+   order by min_months
+   limit 1;
+
+  if tier_rate is null then
+    raise exception 'No yield tier is configured for a % month term', new.duration_months
+      using errcode = 'check_violation';
+  end if;
+
+  new.monthly_rate_pct    := tier_rate;
+  new.gross_interest_php  := round(new.principal_php * (tier_rate / 100) * new.duration_months, 2);
+  new.withholding_tax_php := round(new.gross_interest_php * wht_rate, 2);
+  new.net_payout_php      := new.principal_php + new.gross_interest_php - new.withholding_tax_php;
+
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+create trigger enforce_yield_tier_before_insert
+  before insert on public.vault_investments
+  for each row execute function public.enforce_yield_tier();
