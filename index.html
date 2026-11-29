@@ -227,6 +227,42 @@
           </table>
         </div>
         </div>
+
+        <!-- Immutable Audit Ledger -->
+        <div class="glass rounded-2xl p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-white">Immutable Audit Ledger</h2>
+              <p class="text-xs text-slate-400">Append-only record of every treasury action. <span id="auditCount" class="text-slate-300"></span></p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="setAuditFilter('all')" id="auditFilterAll" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">All</button>
+              <button onclick="setAuditFilter('deposits')" id="auditFilterDeposits" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Deposits</button>
+              <button onclick="setAuditFilter('kyc')" id="auditFilterKyc" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">KYC</button>
+              <button onclick="setAuditFilter('receipts')" id="auditFilterReceipts" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Receipts</button>
+              <button onclick="setAuditFilter('failures')" id="auditFilterFailures" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Failures</button>
+              <button onclick="loadAuditLog()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-2.5">When</th>
+                  <th>Actor</th>
+                  <th>Action</th>
+                  <th>Subject</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody id="auditTableBody" class="divide-y divide-slate-800/80"></tbody>
+            </table>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <p id="auditMsg" class="text-xs"></p>
+            <button id="auditMore" onclick="loadMoreAudit()" class="hidden text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Load 50 More</button>
+          </div>
+        </div>
       </div>
     </main>
   </div>
@@ -263,6 +299,9 @@
     let allInvestments = [];
     let allProfiles = [];
     let kycFilter = 'pending';
+    const AUDIT_PAGE_SIZE = 50;
+    let auditFilter = 'all';
+    let auditLimit = AUDIT_PAGE_SIZE;
     let yieldTiers = [
       { min_months: 3, max_months: 5, monthly_rate_pct: 1.5 },
       { min_months: 6, max_months: 11, monthly_rate_pct: 2.0 },
@@ -468,6 +507,120 @@
       a.href = URL.createObjectURL(blob);
       a.download = `${row.vault_ref}-Certificate.txt`;
       a.click();
+    }
+
+    const AUDIT_ACTION_SETS = {
+      deposits: ['DEPOSIT_SUBMITTED', 'DEPOSIT_APPROVED_AND_LOCKED', 'MATURITY_PAYOUT_DISBURSED'],
+      kyc: ['KYC_VERIFIED', 'KYC_REJECTED', 'KYC_PENDING'],
+      receipts: ['RECEIPT_VIEWED', 'RECEIPT_VIEW_FAILED']
+    };
+
+    const AUDIT_ACTION_STYLES = {
+      DEPOSIT_SUBMITTED: 'bg-sky-500/15 text-sky-300',
+      DEPOSIT_APPROVED_AND_LOCKED: 'bg-emerald-500/15 text-emerald-300',
+      MATURITY_PAYOUT_DISBURSED: 'bg-emerald-500/15 text-emerald-300',
+      KYC_VERIFIED: 'bg-emerald-500/15 text-emerald-300',
+      KYC_REJECTED: 'bg-rose-500/15 text-rose-300',
+      KYC_PENDING: 'bg-amber-500/15 text-amber-300',
+      RECEIPT_VIEWED: 'bg-slate-600/30 text-slate-300',
+      RECEIPT_VIEW_FAILED: 'bg-rose-500/15 text-rose-300'
+    };
+
+    function auditActor(row) {
+      if (!row.actor_id) return 'System';
+      const profile = allProfiles.find(p => p.id === row.actor_id);
+      if (profile) return `${profile.full_name}${profile.role === 'admin' ? ' (admin)' : ''}`;
+      return row.actor_id.slice(0, 8) + '…';
+    }
+
+    function auditSubject(row) {
+      const m = row.metadata || {};
+      if (m.vault_ref) return m.vault_ref;
+      if (row.investment_id) {
+        const inv = allInvestments.find(i => i.id === row.investment_id);
+        return inv ? inv.vault_ref : row.investment_id.slice(0, 8) + '…';
+      }
+      if (m.email) return m.email;
+      if (m.investor_id) {
+        const profile = allProfiles.find(p => p.id === m.investor_id);
+        return profile ? profile.email : m.investor_id.slice(0, 8) + '…';
+      }
+      return '—';
+    }
+
+    function auditDetail(row) {
+      const m = row.metadata || {};
+      if (row.action.startsWith('KYC_')) {
+        const to = row.action.replace('KYC_', '').toLowerCase();
+        return m.previous_status ? `${m.previous_status} → ${to}` : to;
+      }
+      if (row.action.startsWith('RECEIPT_')) {
+        return [m.outcome, m.detail].filter(Boolean).join(' — ') || '—';
+      }
+      if (row.action === 'DEPOSIT_SUBMITTED' && m.principal != null) {
+        return `${php(m.principal)} for ${m.months} months`;
+      }
+      const rest = Object.keys(m).filter(k => k !== 'vault_ref' && k !== 'investor_id');
+      return rest.length ? rest.map(k => `${k}: ${m[k]}`).join(', ') : '—';
+    }
+
+    function setAuditFilter(filter) {
+      auditFilter = filter;
+      auditLimit = AUDIT_PAGE_SIZE;
+      loadAuditLog();
+    }
+
+    function loadMoreAudit() {
+      auditLimit += AUDIT_PAGE_SIZE;
+      loadAuditLog();
+    }
+
+    async function loadAuditLog() {
+      const msg = document.getElementById('auditMsg');
+      ['all', 'deposits', 'kyc', 'receipts', 'failures'].forEach(f => {
+        document.getElementById('auditFilter' + f.charAt(0).toUpperCase() + f.slice(1)).className =
+          f === auditFilter
+            ? 'px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white'
+            : 'px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300';
+      });
+
+      let query = sb.from('audit_logs').select('*', { count: 'exact' });
+      if (auditFilter === 'failures') query = query.like('action', '%FAILED');
+      else if (AUDIT_ACTION_SETS[auditFilter]) query = query.in('action', AUDIT_ACTION_SETS[auditFilter]);
+
+      const { data, error, count } = await query
+        .order('created_at', { ascending: false })
+        .range(0, auditLimit - 1);
+
+      if (error) {
+        msg.className = 'text-xs text-rose-400';
+        msg.textContent = 'Could not read the audit ledger: ' + error.message;
+        return;
+      }
+
+      const rows = data || [];
+      const tbody = document.getElementById('auditTableBody');
+      document.getElementById('auditCount').textContent =
+        count != null ? `${rows.length} of ${count} shown.` : `${rows.length} shown.`;
+      msg.textContent = '';
+
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-slate-500">No entries recorded under this filter.</td></tr>`;
+        document.getElementById('auditMore').classList.add('hidden');
+        return;
+      }
+
+      tbody.innerHTML = rows.map(row => `
+        <tr>
+          <td class="py-3 text-slate-400 whitespace-nowrap">${new Date(row.created_at).toLocaleString('en-PH')}</td>
+          <td class="text-slate-200">${auditActor(row)}</td>
+          <td><span class="text-[10px] px-2 py-0.5 rounded-full whitespace-nowrap ${AUDIT_ACTION_STYLES[row.action] || 'bg-slate-700/40 text-slate-300'}">${row.action.replace(/_/g, ' ')}</span></td>
+          <td class="font-mono text-slate-300">${auditSubject(row)}</td>
+          <td class="text-slate-400">${auditDetail(row)}</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('auditMore').classList.toggle('hidden', count == null || rows.length >= count);
     }
 
     const KYC_STYLES = {
@@ -772,10 +925,19 @@
       loadInvestorPositions();
     }
 
+    // Sequenced so actor names and vault refs are resolvable by the time the
+    // ledger renders: it reads them out of the profiles and investments
+    // already in memory rather than re-querying per row.
+    async function openAdminLedger() {
+      await loadKycRegistry();
+      await loadAllInvestments();
+      await loadAuditLog();
+    }
+
     function switchView(view) {
       document.getElementById('investorView').classList.toggle('hidden', view !== 'investor');
       document.getElementById('adminView').classList.toggle('hidden', view !== 'admin');
-      if (view === 'admin') { loadKycRegistry(); loadAllInvestments(); }
+      if (view === 'admin') openAdminLedger();
     }
 
     sb.auth.onAuthStateChange(async (_event, session) => {
