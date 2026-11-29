@@ -183,3 +183,15 @@ create policy "Users can update own non-role fields" on public.profiles
     and role = (select role from public.profiles where id = auth.uid())
     and kyc_status = (select kyc_status from public.profiles where id = auth.uid())
   );
+
+-- 12. Audit Ledger Indexes
+-- audit_logs is append-only and grows without bound -- RECEIPT_VIEWED alone
+-- adds a row every time an admin opens a receipt. The ledger viewer always
+-- sorts newest-first, either across the whole table or within one category
+-- of action, so index both shapes. The composite also serves plain lookups
+-- on action, which makes a separate index on that column redundant.
+create index if not exists audit_logs_created_at_idx
+  on public.audit_logs (created_at desc);
+
+create index if not exists audit_logs_action_created_at_idx
+  on public.audit_logs (action, created_at desc);
