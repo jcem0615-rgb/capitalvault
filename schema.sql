@@ -166,3 +166,20 @@ $$ language plpgsql security definer set search_path = public, pg_temp;
 create trigger enforce_yield_tier_before_insert
   before insert on public.vault_investments
   for each row execute function public.enforce_yield_tier();
+
+-- 11. Close the KYC Self-Approval Gap
+-- Section 8's "Users can update own non-role fields" pins role but leaves
+-- kyc_status writable by the row's owner, so an investor could PATCH their
+-- own profile to kyc_status = 'verified' straight through the REST API and
+-- bypass the admin KYC review entirely. Recreate the policy so KYC standing
+-- is pinned the same way role is. Admins are unaffected: their separate
+-- "Admins can update any profile" policy is OR'd in alongside this one.
+drop policy if exists "Users can update own non-role fields" on public.profiles;
+
+create policy "Users can update own non-role fields" on public.profiles
+  for update using (auth.uid() = id)
+  with check (
+    auth.uid() = id
+    and role = (select role from public.profiles where id = auth.uid())
+    and kyc_status = (select kyc_status from public.profiles where id = auth.uid())
+  );
