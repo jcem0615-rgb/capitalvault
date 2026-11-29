@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#090d16" />
+  <title>CapitalVault | Confidential Venture Capital Lock-In</title>
+  <link rel="manifest" href="/manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { background-color: #090d16; color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; }
+    .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.14); }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <div id="app" class="max-w-6xl mx-auto px-4 py-6">
+    <!-- Top Bar -->
+    <header class="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-slate-800">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold">CV</div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-white">CapitalVault <span class="text-xs font-normal px-2 py-0.5 rounded bg-slate-800 text-emerald-400 ml-1">NDA PROTECTED</span></h1>
+          <p class="text-xs text-slate-400">Private Capital Lock-In &amp; Yield Treasury</p>
+        </div>
+      </div>
+      <div id="userHeader" class="hidden flex items-center gap-3">
+        <span id="userBadge" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300"></span>
+        <button onclick="signOut()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Sign Out</button>
+      </div>
+    </header>
+
+    <!-- Confidential Notice Banner -->
+    <div class="mt-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 flex items-center justify-between">
+      <span><strong>Confidentiality Protocol:</strong> Underlying venture identities, clients, and technical deployments are sealed under NDA. Allocations are tracked exclusively via cryptographic Vault Reference IDs.</span>
+    </div>
+
+    <!-- AUTH SCREEN -->
+    <section id="authSection" class="max-w-md mx-auto mt-10 glass rounded-2xl p-6">
+      <div class="flex gap-2 mb-6 bg-slate-900 p-1 rounded-xl">
+        <button id="tabLogin" onclick="toggleAuthMode('login')" class="flex-1 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white">Sign In</button>
+        <button id="tabRegister" onclick="toggleAuthMode('register')" class="flex-1 py-2 text-sm font-medium rounded-lg text-slate-400">Invite Registration</button>
+      </div>
+
+      <form id="authForm" onsubmit="handleAuth(event)" class="space-y-4">
+        <div id="registerFields" class="hidden space-y-4">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Full Legal Name (For Contract &amp; BIR Tax)</label>
+            <input id="fullName" type="text" placeholder="Juan Dela Cruz" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Mobile Number</label>
+            <input id="phone" type="text" placeholder="0917 000 0000" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Email Address</label>
+          <input id="email" type="email" required placeholder="partner@domain.com" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Password</label>
+          <input id="password" type="password" required minlength="6" placeholder="••••••••" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+        </div>
+        <div id="ndaBox" class="hidden flex items-start gap-2 text-xs text-slate-400">
+          <input id="ndaCheck" type="checkbox" class="mt-0.5" />
+          <label for="ndaCheck">I agree to the Non-Disclosure Agreement (NDA) and acknowledge that project destinations remain confidential throughout the lock-in period.</label>
+        </div>
+        <button type="submit" id="authBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm text-white">Access Vault</button>
+        <p id="authMsg" class="text-xs text-center text-rose-400"></p>
+      </form>
+    </section>
+
+    <!-- DASHBOARD SCREEN -->
+    <main id="dashboardSection" class="hidden mt-6 space-y-6">
+      <!-- Admin Switcher if Role == Admin -->
+      <div id="adminBanner" class="hidden glass rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 border-emerald-500/30">
+        <div>
+          <p class="text-sm font-semibold text-emerald-400">Treasury Administrator Mode</p>
+          <p class="text-xs text-slate-400">Verify incoming transfer receipts, activate lock-in timers, and record maturity disbursements.</p>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="switchView('investor')" id="btnViewInvestor" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Investor View</button>
+          <button onclick="switchView('admin')" id="btnViewAdmin" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">Admin Ledger</button>
+        </div>
+      </div>
+
+      <!-- INVESTOR VIEW -->
+      <div id="investorView" class="space-y-6">
+        <!-- KPI Summary -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="glass rounded-2xl p-5">
+            <p class="text-xs text-slate-400">Active Locked Principal</p>
+            <p id="kpiPrincipal" class="text-2xl font-bold text-white mt-1">₱0.00</p>
+          </div>
+          <div class="glass rounded-2xl p-5">
+            <p class="text-xs text-slate-400">Net Projected Interest (After 20% Tax)</p>
+            <p id="kpiInterest" class="text-2xl font-bold text-emerald-400 mt-1">₱0.00</p>
+          </div>
+          <div class="glass rounded-2xl p-5">
+            <p class="text-xs text-slate-400">Total Maturity Value</p>
+            <p id="kpiTotal" class="text-2xl font-bold text-sky-400 mt-1">₱0.00</p>
+          </div>
+        </div>
+
+        <!-- Lock-in Configurator + Ledger -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-5 glass rounded-2xl p-6 space-y-4">
+            <h2 class="text-base font-semibold text-white">New Sealed Capital Lock-In</h2>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Principal Amount (PHP, Min ₱5,000)</label>
+              <input id="investAmount" type="number" min="5000" step="1000" value="50000" oninput="recalcPreview()" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs text-slate-400 mb-1">
+                <span>Lock-In Duration</span>
+                <div class="space-x-2">
+                  <button type="button" onclick="setUnit('months')" id="unitMonths" class="text-emerald-400 font-semibold">Months</button>
+                  <span>|</span>
+                  <button type="button" onclick="setUnit('years')" id="unitYears" class="text-slate-400">Years</button>
+                </div>
+              </div>
+              <input id="durationSlider" type="range" min="3" max="36" value="12" oninput="recalcPreview()" class="w-full accent-emerald-500" />
+              <div class="flex justify-between text-xs text-slate-300 mt-1">
+                <span id="durationLabel" class="font-semibold text-emerald-400">12 Months</span>
+                <span id="rateLabel">2.50% / month</span>
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5 text-xs">
+              <div class="flex justify-between"><span class="text-slate-400">Gross Yield:</span><span id="prevGross" class="text-slate-200">₱0.00</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">BIR Final Tax (20%):</span><span id="prevTax" class="text-rose-400">-₱0.00</span></div>
+              <div class="flex justify-between pt-1.5 border-t border-slate-800 font-semibold text-sm">
+                <span class="text-white">Net Maturity Payout:</span>
+                <span id="prevNet" class="text-emerald-400">₱0.00</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Transfer Channel</label>
+              <select id="payMethod" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm">
+                <option value="GCash">GCash Corporate Wallet</option>
+                <option value="Maya">Maya Business</option>
+                <option value="InstaPay / PESONet">InstaPay / PESONet Bank Transfer</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Transaction Reference No.</label>
+              <input id="payRef" type="text" placeholder="e.g., 901284719283" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+            </div>
+
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Upload Transfer Receipt (JPG/PNG/PDF)</label>
+              <input id="receiptFile" type="file" accept="image/*,.pdf" class="w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-slate-200" />
+            </div>
+
+            <button onclick="submitInvestment()" id="submitInvestBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm text-white">Submit for Treasury Verification</button>
+            <p id="investMsg" class="text-xs text-center"></p>
+          </div>
+
+          <!-- Investor Vault Positions -->
+          <div class="lg:col-span-7 glass rounded-2xl p-6">
+            <h2 class="text-base font-semibold text-white mb-4">Your Sealed Vault Positions</h2>
+            <div id="investorPositions" class="space-y-3 text-sm text-slate-400">Loading positions...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADMIN VIEW -->
+      <div id="adminView" class="hidden glass rounded-2xl p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-semibold text-white">Treasury Verification &amp; Payout Queue</h2>
+          <button onclick="loadAllInvestments()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2.5">Vault ID</th>
+                <th>Investor</th>
+                <th>Principal</th>
+                <th>Term</th>
+                <th>Net Payout</th>
+                <th>Reference</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminTableBody" class="divide-y divide-slate-800/80"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // REPLACE WITH YOUR SUPABASE PROJECT URL AND ANON KEY
+    const SUPABASE_URL = 'YOUR_SUPABASE_URL';
+    const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let currentUser = null;
+    let currentProfile = null;
+    let authMode = 'login';
+    let durationUnit = 'months';
+    let myPositions = [];
+    let yieldTiers = [
+      { min_months: 3, max_months: 5, monthly_rate_pct: 1.5 },
+      { min_months: 6, max_months: 11, monthly_rate_pct: 2.0 },
+      { min_months: 12, max_months: 23, monthly_rate_pct: 2.5 },
+      { min_months: 24, max_months: 60, monthly_rate_pct: 3.0 }
+    ];
+
+    const php = (n) => '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function toggleAuthMode(mode) {
+      authMode = mode;
+      document.getElementById('registerFields').classList.toggle('hidden', mode === 'login');
+      document.getElementById('ndaBox').classList.toggle('hidden', mode === 'login');
+      document.getElementById('tabLogin').className = mode === 'login' ? 'flex-1 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white' : 'flex-1 py-2 text-sm font-medium rounded-lg text-slate-400';
+      document.getElementById('tabRegister').className = mode === 'register' ? 'flex-1 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white' : 'flex-1 py-2 text-sm font-medium rounded-lg text-slate-400';
+      document.getElementById('authBtn').textContent = mode === 'login' ? 'Access Vault' : 'Register & Accept NDA';
+    }
+
+    async function handleAuth(e) {
+      e.preventDefault();
+      const msg = document.getElementById('authMsg');
+      msg.textContent = '';
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+
+      if (authMode === 'register') {
+        if (!document.getElementById('ndaCheck').checked) {
+          msg.textContent = 'You must accept the NDA to register.';
+          return;
+        }
+        const fullName = document.getElementById('fullName').value.trim();
+        const phone = document.getElementById('phone').value.trim();
+        const { error } = await sb.auth.signUp({
+          email,
+          password,
+          options: { data: { full_name: fullName, phone } }
+        });
+        if (error) { msg.textContent = error.message; return; }
+        msg.className = 'text-xs text-center text-emerald-400';
+        msg.textContent = 'Registration successful. Check email or sign in now.';
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) msg.textContent = error.message;
+      }
+    }
+
+    async function signOut() {
+      await sb.auth.signOut();
+      location.reload();
+    }
+
+    function setUnit(unit) {
+      durationUnit = unit;
+      const slider = document.getElementById('durationSlider');
+      if (unit === 'years') {
+        slider.min = 1; slider.max = 5; slider.value = 1;
+        document.getElementById('unitYears').className = 'text-emerald-400 font-semibold';
+        document.getElementById('unitMonths').className = 'text-slate-400';
+      } else {
+        slider.min = 3; slider.max = 36; slider.value = 12;
+        document.getElementById('unitMonths').className = 'text-emerald-400 font-semibold';
+        document.getElementById('unitYears').className = 'text-slate-400';
+      }
+      recalcPreview();
+    }
+
+    function getMonthlyRate(months) {
+      const tier = yieldTiers.find(t => months >= t.min_months && months <= t.max_months);
+      return tier ? Number(tier.monthly_rate_pct) : 1.5;
+    }
+
+    function recalcPreview() {
+      const principal = Math.max(0, Number(document.getElementById('investAmount').value));
+      const rawVal = Number(document.getElementById('durationSlider').value);
+      const months = durationUnit === 'years' ? rawVal * 12 : rawVal;
+      const rate = getMonthlyRate(months);
+      const gross = principal * (rate / 100) * months;
+      const tax = gross * 0.20;
+      const net = principal + (gross - tax);
+
+      document.getElementById('durationLabel').textContent = durationUnit === 'years' ? `${rawVal} Year(s) (${months} Mos)` : `${months} Months`;
+      document.getElementById('rateLabel').textContent = `${rate.toFixed(2)}% / month`;
+      document.getElementById('prevGross').textContent = php(gross);
+      document.getElementById('prevTax').textContent = '-' + php(tax);
+      document.getElementById('prevNet').textContent = php(net);
+      return { principal, months, rate, gross, tax, net };
+    }
+
+    async function submitInvestment() {
+      const msg = document.getElementById('investMsg');
+      msg.textContent = '';
+      const { principal, months, rate, gross, tax, net } = recalcPreview();
+      const payment_method = document.getElementById('payMethod').value;
+      const payment_reference = document.getElementById('payRef').value.trim();
+      const file = document.getElementById('receiptFile').files[0];
+
+      if (principal < 5000) { msg.className = 'text-xs text-rose-400'; msg.textContent = 'Minimum lock-in is ₱5,000.'; return; }
+      if (!payment_reference) { msg.className = 'text-xs text-rose-400'; msg.textContent = 'Enter transfer reference number.'; return; }
+
+      let receipt_path = null;
+      if (file) {
+        const ext = file.name.split('.').pop();
+        const path = `${currentUser.id}/${Date.now()}.${ext}`;
+        const { error: upErr } = await sb.storage.from('payment-receipts').upload(path, file);
+        if (upErr) { msg.className = 'text-xs text-rose-400'; msg.textContent = upErr.message; return; }
+        receipt_path = path;
+      }
+
+      const vault_ref = 'VAULT-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000);
+      const { data, error } = await sb.from('vault_investments').insert({
+        vault_ref,
+        investor_id: currentUser.id,
+        principal_php: principal,
+        duration_months: months,
+        monthly_rate_pct: rate,
+        gross_interest_php: gross,
+        withholding_tax_php: tax,
+        net_payout_php: net,
+        payment_method,
+        payment_reference,
+        receipt_path,
+        status: 'pending_verification'
+      }).select().single();
+
+      if (error) { msg.className = 'text-xs text-rose-400'; msg.textContent = error.message; return; }
+
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        investment_id: data.id,
+        action: 'DEPOSIT_SUBMITTED',
+        metadata: { vault_ref, principal, months }
+      });
+
+      document.getElementById('payRef').value = '';
+      document.getElementById('receiptFile').value = '';
+      msg.className = 'text-xs text-emerald-400';
+      msg.textContent = `Submitted (${vault_ref}). Awaiting treasury verification.`;
+      loadInvestorPositions();
+    }
+
+    async function loadInvestorPositions() {
+      const { data } = await sb.from('vault_investments')
+        .select('*')
+        .eq('investor_id', currentUser.id)
+        .order('created_at', { ascending: false });
+
+      myPositions = data || [];
+      let sumP = 0, sumNetInt = 0, sumTotal = 0;
+      const container = document.getElementById('investorPositions');
+      if (!data || data.length === 0) {
+        container.innerHTML = '<p class="text-xs text-slate-500">No sealed positions yet.</p>';
+      } else {
+        container.innerHTML = data.map(row => {
+          if (row.status === 'locked' || row.status === 'matured') {
+            sumP += Number(row.principal_php);
+            sumNetInt += Number(row.gross_interest_php) - Number(row.withholding_tax_php);
+            sumTotal += Number(row.net_payout_php);
+          }
+          const mat = row.maturity_date ? new Date(row.maturity_date).toLocaleDateString('en-PH') : 'Pending Activation';
+          return `
+            <div class="p-4 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-mono font-bold text-white text-xs">${row.vault_ref}</span>
+                  <span class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-emerald-400 uppercase">${row.status.replace('_', ' ')}</span>
+                </div>
+                <p class="text-xs text-slate-400 mt-1">Principal: <strong class="text-slate-200">${php(row.principal_php)}</strong> • Term: ${row.duration_months} mos @ ${row.monthly_rate_pct}%/mo</p>
+                <p class="text-[11px] text-slate-500">Maturity Date: ${mat}</p>
+              </div>
+              <div class="text-right">
+                <p class="text-xs text-slate-400">Net Payout</p>
+                <p class="font-bold text-emerald-400">${php(row.net_payout_php)}</p>
+                ${row.status === 'locked' ? `<button onclick="downloadCert('${row.id}')" class="mt-1 text-[11px] underline text-sky-400">Download Certificate</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+      document.getElementById('kpiPrincipal').textContent = php(sumP);
+      document.getElementById('kpiInterest').textContent = php(sumNetInt);
+      document.getElementById('kpiTotal').textContent = php(sumTotal);
+    }
+
+    function downloadCert(id) {
+      const row = myPositions.find(r => r.id === id);
+      if (!row) return;
+      const content = [
+        'CAPITALVAULT PRIVATE TREASURY - LOCK-IN ACKNOWLEDGMENT CERTIFICATE',
+        '==================================================================',
+        `Vault Reference ID : ${row.vault_ref}`,
+        `Investor Legal Name: ${currentProfile.full_name}`,
+        `Principal Locked   : ${php(row.principal_php)}`,
+        `Lock-In Duration   : ${row.duration_months} Months (${row.monthly_rate_pct}% / month)`,
+        `Gross Interest     : ${php(row.gross_interest_php)}`,
+        `BIR Final Tax (20%): ${php(row.withholding_tax_php)}`,
+        `Net Maturity Payout: ${php(row.net_payout_php)}`,
+        `Activation Date    : ${new Date(row.locked_at).toLocaleDateString('en-PH')}`,
+        `Maturity Date      : ${new Date(row.maturity_date).toLocaleDateString('en-PH')}`,
+        'Confidentiality    : Underlying venture allocation is sealed under NDA.'
+      ].join('\n');
+      const blob = new Blob([content], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${row.vault_ref}-Certificate.txt`;
+      a.click();
+    }
+
+    async function loadAllInvestments() {
+      const { data } = await sb.from('vault_investments')
+        .select('*, profiles!vault_investments_investor_id_fkey(full_name, email)')
+        .order('created_at', { ascending: false });
+
+      const tbody = document.getElementById('adminTableBody');
+      tbody.innerHTML = (data || []).map(r => `
+        <tr>
+          <td class="py-3 font-mono text-white">${r.vault_ref}</td>
+          <td>${r.profiles?.full_name || 'N/A'}<br><span class="text-slate-500">${r.profiles?.email || ''}</span></td>
+          <td>${php(r.principal_php)}</td>
+          <td>${r.duration_months}m (${r.monthly_rate_pct}%)</td>
+          <td class="text-emerald-400 font-semibold">${php(r.net_payout_php)}</td>
+          <td>${r.payment_method}<br><span class="text-slate-400">${r.payment_reference}</span></td>
+          <td class="uppercase text-amber-300">${r.status.replace('_', ' ')}</td>
+          <td class="space-x-1">
+            ${r.status === 'pending_verification' ? `<button onclick="approveDeposit('${r.id}',${r.duration_months})" class="px-2 py-1 rounded bg-emerald-600 text-white">Approve &amp; Lock</button>` : ''}
+            ${r.status === 'locked' ? `<button onclick="markDisbursed('${r.id}')" class="px-2 py-1 rounded bg-sky-600 text-white">Disburse Payout</button>` : ''}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function approveDeposit(id, months) {
+      const now = new Date();
+      const maturity = new Date(now);
+      maturity.setMonth(maturity.getMonth() + months);
+
+      await sb.from('vault_investments').update({
+        status: 'locked',
+        locked_at: now.toISOString(),
+        maturity_date: maturity.toISOString(),
+        approved_by: currentUser.id
+      }).eq('id', id);
+
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        investment_id: id,
+        action: 'DEPOSIT_APPROVED_AND_LOCKED'
+      });
+      loadAllInvestments();
+      loadInvestorPositions();
+    }
+
+    async function markDisbursed(id) {
+      await sb.from('vault_investments').update({
+        status: 'disbursed',
+        disbursed_at: new Date().toISOString()
+      }).eq('id', id);
+
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        investment_id: id,
+        action: 'MATURITY_PAYOUT_DISBURSED'
+      });
+      loadAllInvestments();
+      loadInvestorPositions();
+    }
+
+    function switchView(view) {
+      document.getElementById('investorView').classList.toggle('hidden', view !== 'investor');
+      document.getElementById('adminView').classList.toggle('hidden', view !== 'admin');
+      if (view === 'admin') loadAllInvestments();
+    }
+
+    sb.auth.onAuthStateChange(async (_event, session) => {
+      if (!session) return;
+      currentUser = session.user;
+      document.getElementById('authSection').classList.add('hidden');
+      document.getElementById('dashboardSection').classList.remove('hidden');
+      document.getElementById('userHeader').classList.remove('hidden');
+
+      const { data: profile } = await sb.from('profiles').select('*').eq('id', currentUser.id).single();
+      currentProfile = profile;
+      document.getElementById('userBadge').textContent = `${profile.full_name} (${profile.role.toUpperCase()})`;
+
+      if (profile.role === 'admin') {
+        document.getElementById('adminBanner').classList.remove('hidden');
+      }
+
+      const { data: tiers } = await sb.from('yield_tiers').select('*').order('min_months');
+      if (tiers && tiers.length) yieldTiers = tiers;
+
+      recalcPreview();
+      loadInvestorPositions();
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  </script>
+</body>
+</html>
