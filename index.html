@@ -311,6 +311,9 @@
 
     const php = (n) => '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
     const INVESTMENT_STATUS_STYLES = {
       pending_verification: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
       locked: 'bg-sky-500/15 text-sky-300 border border-sky-500/30',
@@ -474,6 +477,7 @@
             sumTotal += Number(row.net_payout_php);
           }
           const mat = row.maturity_date ? new Date(row.maturity_date).toLocaleDateString('en-PH') : 'Pending Activation';
+          const rejected = row.status === 'rejected';
           return `
             <div class="p-4 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -482,11 +486,13 @@
                   ${statusChip(row.status)}
                 </div>
                 <p class="text-xs text-slate-400 mt-1">Principal: <strong class="text-slate-200">${php(row.principal_php)}</strong> • Term: ${row.duration_months} mos @ ${row.monthly_rate_pct}%/mo</p>
-                <p class="text-[11px] text-slate-500">Maturity Date: ${mat}</p>
+                ${rejected
+                  ? `<p class="text-[11px] text-rose-300 mt-1">Not accepted — ${esc(row.rejection_reason || 'no reason was recorded')}</p>`
+                  : `<p class="text-[11px] text-slate-500">Maturity Date: ${mat}</p>`}
               </div>
               <div class="text-right">
-                <p class="text-xs text-slate-400">Net Payout</p>
-                <p class="font-bold text-emerald-400">${php(row.net_payout_php)}</p>
+                <p class="text-xs text-slate-400">${rejected ? 'Payout' : 'Net Payout'}</p>
+                <p class="font-bold ${rejected ? 'text-slate-500' : 'text-emerald-400'}">${rejected ? '—' : php(row.net_payout_php)}</p>
                 ${row.status === 'locked' ? `<button onclick="downloadCert('${row.id}')" class="mt-1 text-[11px] underline text-sky-400">Download Certificate</button>` : ''}
               </div>
             </div>
@@ -572,7 +578,7 @@
         return [m.outcome, m.detail].filter(Boolean).join(' — ') || '—';
       }
       if (row.action === 'DEPOSIT_REJECTED') {
-        return m.reason ? `${php(m.principal)} — ${m.reason}` : '—';
+        return m.reason ? `${php(m.principal)} — ${esc(m.reason)}` : '—';
       }
       if (row.action === 'DEPOSIT_SUBMITTED' && m.principal != null) {
         return `${php(m.principal)} for ${m.months} months`;
@@ -949,7 +955,7 @@
       }
 
       const { error } = await sb.from('vault_investments')
-        .update({ status: 'rejected', approved_by: currentUser.id })
+        .update({ status: 'rejected', approved_by: currentUser.id, rejection_reason: reason.trim() })
         .eq('id', id);
 
       if (error) {

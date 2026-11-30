@@ -205,3 +205,21 @@ create index if not exists audit_logs_action_created_at_idx
 create index if not exists audit_logs_failures_idx
   on public.audit_logs (created_at desc)
   where action like '%FAILED';
+
+-- 14. Rejection Reason
+-- A rejected deposit told the investor nothing: the reason lived only in
+-- audit_logs, which investors cannot read. Keep it on the investment itself
+-- so the existing "investors view own investments" policy carries it to the
+-- person it concerns. The audit ledger still records its own copy, which
+-- stays immutable even if this column is later edited.
+alter table public.vault_investments
+  add column if not exists rejection_reason text;
+
+-- A reason may only exist on a rejected deposit, so it cannot linger if the
+-- allocation is ever moved back to another status.
+alter table public.vault_investments
+  drop constraint if exists vault_investments_rejection_reason_check;
+
+alter table public.vault_investments
+  add constraint vault_investments_rejection_reason_check
+  check (rejection_reason is null or status = 'rejected');
