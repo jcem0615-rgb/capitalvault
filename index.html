@@ -314,6 +314,13 @@
     const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g,
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+    // esc() is the wrong tool for a value sitting inside an inline handler:
+    // the HTML parser decodes entities before JS ever parses the attribute, so
+    // escaping there protects nothing. These are row ids, so hold them to a
+    // safe character set instead -- anything else yields a handler that does
+    // nothing rather than one that runs someone else's code.
+    const jsId = (v) => (/^[A-Za-z0-9_-]+$/.test(String(v == null ? '' : v)) ? String(v) : '');
+
     const INVESTMENT_STATUS_STYLES = {
       pending_verification: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
       locked: 'bg-sky-500/15 text-sky-300 border border-sky-500/30',
@@ -324,7 +331,7 @@
 
     function statusChip(status) {
       const s = status || '';
-      return `<span class="text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wide whitespace-nowrap ${INVESTMENT_STATUS_STYLES[s] || 'bg-slate-700/40 text-slate-300'}">${s.replace(/_/g, ' ')}</span>`;
+      return `<span class="text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wide whitespace-nowrap ${INVESTMENT_STATUS_STYLES[s] || 'bg-slate-700/40 text-slate-300'}">${esc(s.replace(/_/g, ' '))}</span>`;
     }
 
     function toggleAuthMode(mode) {
@@ -482,7 +489,7 @@
             <div class="p-4 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div class="flex items-center gap-2">
-                  <span class="font-mono font-bold text-white text-xs">${row.vault_ref}</span>
+                  <span class="font-mono font-bold text-white text-xs">${esc(row.vault_ref)}</span>
                   ${statusChip(row.status)}
                 </div>
                 <p class="text-xs text-slate-400 mt-1">Principal: <strong class="text-slate-200">${php(row.principal_php)}</strong> • Term: ${row.duration_months} mos @ ${row.monthly_rate_pct}%/mo</p>
@@ -493,7 +500,7 @@
               <div class="text-right">
                 <p class="text-xs text-slate-400">${rejected ? 'Payout' : 'Net Payout'}</p>
                 <p class="font-bold ${rejected ? 'text-slate-500' : 'text-emerald-400'}">${rejected ? '—' : php(row.net_payout_php)}</p>
-                ${row.status === 'locked' ? `<button onclick="downloadCert('${row.id}')" class="mt-1 text-[11px] underline text-sky-400">Download Certificate</button>` : ''}
+                ${row.status === 'locked' ? `<button onclick="downloadCert('${jsId(row.id)}')" class="mt-1 text-[11px] underline text-sky-400">Download Certificate</button>` : ''}
               </div>
             </div>
           `;
@@ -546,6 +553,8 @@
       RECEIPT_VIEW_FAILED: 'bg-rose-500/15 text-rose-300'
     };
 
+    // auditActor/auditSubject/auditDetail return plain text, never markup.
+    // Escaping happens once where they are interpolated into the table.
     function auditActor(row) {
       if (!row.actor_id) return 'System';
       const profile = allProfiles.find(p => p.id === row.actor_id);
@@ -578,7 +587,7 @@
         return [m.outcome, m.detail].filter(Boolean).join(' — ') || '—';
       }
       if (row.action === 'DEPOSIT_REJECTED') {
-        return m.reason ? `${php(m.principal)} — ${esc(m.reason)}` : '—';
+        return m.reason ? `${php(m.principal)} — ${m.reason}` : '—';
       }
       if (row.action === 'DEPOSIT_SUBMITTED' && m.principal != null) {
         return `${php(m.principal)} for ${m.months} months`;
@@ -636,10 +645,10 @@
       tbody.innerHTML = rows.map(row => `
         <tr>
           <td class="py-3 text-slate-400 whitespace-nowrap">${new Date(row.created_at).toLocaleString('en-PH')}</td>
-          <td class="text-slate-200">${auditActor(row)}</td>
-          <td><span class="text-[10px] px-2 py-0.5 rounded-full whitespace-nowrap ${AUDIT_ACTION_STYLES[row.action] || 'bg-slate-700/40 text-slate-300'}">${row.action.replace(/_/g, ' ')}</span></td>
-          <td class="font-mono text-slate-300">${auditSubject(row)}</td>
-          <td class="text-slate-400">${auditDetail(row)}</td>
+          <td class="text-slate-200">${esc(auditActor(row))}</td>
+          <td><span class="text-[10px] px-2 py-0.5 rounded-full whitespace-nowrap ${AUDIT_ACTION_STYLES[row.action] || 'bg-slate-700/40 text-slate-300'}">${esc(row.action.replace(/_/g, ' '))}</span></td>
+          <td class="font-mono text-slate-300">${esc(auditSubject(row))}</td>
+          <td class="text-slate-400">${esc(auditDetail(row))}</td>
         </tr>
       `).join('');
 
@@ -654,7 +663,7 @@
 
     function kycChip(status) {
       const s = status || 'pending';
-      return `<span class="text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wide ${KYC_STYLES[s] || KYC_STYLES.pending}">${s}</span>`;
+      return `<span class="text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wide ${KYC_STYLES[s] || KYC_STYLES.pending}">${esc(s)}</span>`;
     }
 
     function setKycFilter(filter) {
@@ -707,16 +716,16 @@
           ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 ml-1">ADMIN</span>` : '';
         return `
           <tr>
-            <td class="py-3 text-white">${p.full_name || '—'}${roleChip}</td>
-            <td>${p.email || '—'}<br><span class="text-slate-500">${p.phone || 'No mobile on file'}</span></td>
+            <td class="py-3 text-white">${esc(p.full_name || '—')}${roleChip}</td>
+            <td>${esc(p.email || '—')}<br><span class="text-slate-500">${esc(p.phone || 'No mobile on file')}</span></td>
             <td class="text-slate-400">${nda}</td>
             <td class="text-slate-400">${joined}</td>
             <td class="${held > 0 ? 'text-emerald-400 font-semibold' : 'text-slate-500'}">${held > 0 ? php(held) : '—'}</td>
             <td>${kycChip(status)}</td>
             <td class="space-x-1 whitespace-nowrap">
-              ${status !== 'verified' ? `<button onclick="setKyc('${p.id}','verified')" class="px-2 py-1 rounded bg-emerald-600 text-white">Verify</button>` : ''}
-              ${status !== 'rejected' ? `<button onclick="setKyc('${p.id}','rejected')" class="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>` : ''}
-              ${status !== 'pending' ? `<button onclick="setKyc('${p.id}','pending')" class="px-2 py-1 rounded bg-slate-700 text-slate-200">Reopen</button>` : ''}
+              ${status !== 'verified' ? `<button onclick="setKyc('${jsId(p.id)}','verified')" class="px-2 py-1 rounded bg-emerald-600 text-white">Verify</button>` : ''}
+              ${status !== 'rejected' ? `<button onclick="setKyc('${jsId(p.id)}','rejected')" class="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>` : ''}
+              ${status !== 'pending' ? `<button onclick="setKyc('${jsId(p.id)}','pending')" class="px-2 py-1 rounded bg-slate-700 text-slate-200">Reopen</button>` : ''}
             </td>
           </tr>
         `;
@@ -760,20 +769,20 @@
       const tbody = document.getElementById('adminTableBody');
       tbody.innerHTML = (data || []).map(r => `
         <tr>
-          <td class="py-3 font-mono text-white">${r.vault_ref}</td>
-          <td>${r.profiles?.full_name || 'N/A'}<br><span class="text-slate-500">${r.profiles?.email || ''}</span><br>${kycChip(r.profiles?.kyc_status)}</td>
+          <td class="py-3 font-mono text-white">${esc(r.vault_ref)}</td>
+          <td>${esc(r.profiles?.full_name || 'N/A')}<br><span class="text-slate-500">${esc(r.profiles?.email || '')}</span><br>${kycChip(r.profiles?.kyc_status)}</td>
           <td>${php(r.principal_php)}</td>
           <td>${r.duration_months}m (${r.monthly_rate_pct}%)</td>
           <td class="text-emerald-400 font-semibold">${php(r.net_payout_php)}</td>
-          <td>${r.payment_method}<br><span class="text-slate-400">${r.payment_reference}</span></td>
+          <td>${esc(r.payment_method)}<br><span class="text-slate-400">${esc(r.payment_reference)}</span></td>
           <td>${r.receipt_path
-            ? `<button onclick="viewReceipt('${r.id}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300">View</button>`
+            ? `<button onclick="viewReceipt('${jsId(r.id)}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300">View</button>`
             : `<span class="text-slate-600">None</span>`}</td>
           <td>${statusChip(r.status)}</td>
           <td class="space-x-1">
-            ${r.status === 'pending_verification' ? `<button onclick="approveDeposit('${r.id}',${r.duration_months})" class="px-2 py-1 rounded bg-emerald-600 text-white">Approve &amp; Lock</button>` : ''}
-            ${r.status === 'pending_verification' ? `<button onclick="rejectDeposit('${r.id}')" class="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>` : ''}
-            ${r.status === 'locked' ? `<button onclick="markDisbursed('${r.id}')" class="px-2 py-1 rounded bg-sky-600 text-white">Disburse Payout</button>` : ''}
+            ${r.status === 'pending_verification' ? `<button onclick="approveDeposit('${jsId(r.id)}',${r.duration_months})" class="px-2 py-1 rounded bg-emerald-600 text-white">Approve &amp; Lock</button>` : ''}
+            ${r.status === 'pending_verification' ? `<button onclick="rejectDeposit('${jsId(r.id)}')" class="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>` : ''}
+            ${r.status === 'locked' ? `<button onclick="markDisbursed('${jsId(r.id)}')" class="px-2 py-1 rounded bg-sky-600 text-white">Disburse Payout</button>` : ''}
           </td>
         </tr>
       `).join('');
@@ -845,7 +854,7 @@
 
       if (error || !data || !data.signedUrl) {
         const reason = error ? error.message : 'no link was returned';
-        body.innerHTML = `<span class="text-rose-400">Could not open the receipt: ${reason}</span>`;
+        body.innerHTML = `<span class="text-rose-400">Could not open the receipt: ${esc(reason)}</span>`;
         await logReceiptAccess(inv, 'signed_url_failed', reason);
         return;
       }
@@ -859,7 +868,7 @@
       const isPdf = ext === 'pdf';
 
       if (!isImage && !isPdf) {
-        body.innerHTML = `<span class="text-slate-300">This receipt is a .${ext} file, which cannot be previewed here. Use Open Full Size to download it.</span>`;
+        body.innerHTML = `<span class="text-slate-300">This receipt is a .${esc(ext)} file, which cannot be previewed here. Use Open Full Size to download it.</span>`;
         await logReceiptAccess(inv, 'ok');
         return;
       }
@@ -878,9 +887,9 @@
       const src = object.blobUrl || url;
 
       if (isImage) {
-        body.innerHTML = `<img src="${src}" alt="Transfer receipt for ${inv.vault_ref}" class="max-h-[70vh] w-auto rounded-lg" onerror="receiptRenderFailed('${inv.id}')" />`;
+        body.innerHTML = `<img src="${esc(src)}" alt="Transfer receipt for ${esc(inv.vault_ref)}" class="max-h-[70vh] w-auto rounded-lg" onerror="receiptRenderFailed('${jsId(inv.id)}')" />`;
       } else {
-        body.innerHTML = `<iframe src="${src}" title="Transfer receipt for ${inv.vault_ref}" class="w-full h-[70vh] rounded-lg bg-white"></iframe>`;
+        body.innerHTML = `<iframe src="${esc(src)}" title="Transfer receipt for ${esc(inv.vault_ref)}" class="w-full h-[70vh] rounded-lg bg-white"></iframe>`;
       }
 
       await logReceiptAccess(inv, 'ok',
