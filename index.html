@@ -27,7 +27,7 @@
       <div id="userHeader" class="hidden flex items-center gap-3">
         <span id="userBadge" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300"></span>
         <span id="kycBadge"></span>
-        <button onclick="signOut()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Sign Out</button>
+        <button data-action="sign-out" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Sign Out</button>
       </div>
     </header>
 
@@ -39,11 +39,11 @@
     <!-- AUTH SCREEN -->
     <section id="authSection" class="max-w-md mx-auto mt-10 glass rounded-2xl p-6">
       <div class="flex gap-2 mb-6 bg-slate-900 p-1 rounded-xl">
-        <button id="tabLogin" onclick="toggleAuthMode('login')" class="flex-1 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white">Sign In</button>
-        <button id="tabRegister" onclick="toggleAuthMode('register')" class="flex-1 py-2 text-sm font-medium rounded-lg text-slate-400">Invite Registration</button>
+        <button id="tabLogin" data-action="auth-mode" data-mode="login" class="flex-1 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white">Sign In</button>
+        <button id="tabRegister" data-action="auth-mode" data-mode="register" class="flex-1 py-2 text-sm font-medium rounded-lg text-slate-400">Invite Registration</button>
       </div>
 
-      <form id="authForm" onsubmit="handleAuth(event)" class="space-y-4">
+      <form id="authForm" class="space-y-4">
         <div id="registerFields" class="hidden space-y-4">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Full Legal Name (For Contract &amp; BIR Tax)</label>
@@ -80,8 +80,8 @@
           <p class="text-xs text-slate-400">Verify incoming transfer receipts, activate lock-in timers, and record maturity disbursements.</p>
         </div>
         <div class="flex gap-2">
-          <button onclick="switchView('investor')" id="btnViewInvestor" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Investor View</button>
-          <button onclick="switchView('admin')" id="btnViewAdmin" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">Admin Ledger</button>
+          <button data-action="switch-view" data-view="investor" id="btnViewInvestor" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Investor View</button>
+          <button data-action="switch-view" data-view="admin" id="btnViewAdmin" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">Admin Ledger</button>
         </div>
       </div>
 
@@ -109,19 +109,19 @@
             <h2 class="text-base font-semibold text-white">New Sealed Capital Lock-In</h2>
             <div>
               <label class="block text-xs text-slate-400 mb-1">Principal Amount (PHP, Min ₱5,000)</label>
-              <input id="investAmount" type="number" min="5000" step="1000" value="50000" oninput="recalcPreview()" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+              <input id="investAmount" type="number" min="5000" step="1000" value="50000" data-action="recalc" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
             </div>
 
             <div>
               <div class="flex justify-between text-xs text-slate-400 mb-1">
                 <span>Lock-In Duration</span>
                 <div class="space-x-2">
-                  <button type="button" onclick="setUnit('months')" id="unitMonths" class="text-emerald-400 font-semibold">Months</button>
+                  <button type="button" data-action="set-unit" data-unit="months" id="unitMonths" class="text-emerald-400 font-semibold">Months</button>
                   <span>|</span>
-                  <button type="button" onclick="setUnit('years')" id="unitYears" class="text-slate-400">Years</button>
+                  <button type="button" data-action="set-unit" data-unit="years" id="unitYears" class="text-slate-400">Years</button>
                 </div>
               </div>
-              <input id="durationSlider" type="range" min="3" max="36" value="12" oninput="recalcPreview()" class="w-full accent-emerald-500" />
+              <input id="durationSlider" type="range" min="3" max="36" value="12" data-action="recalc" class="w-full accent-emerald-500" />
               <div class="flex justify-between text-xs text-slate-300 mt-1">
                 <span id="durationLabel" class="font-semibold text-emerald-400">12 Months</span>
                 <span id="rateLabel">2.50% / month</span>
@@ -156,7 +156,7 @@
               <input id="receiptFile" type="file" accept="image/*,.pdf" class="w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-slate-200" />
             </div>
 
-            <button onclick="submitInvestment()" id="submitInvestBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm text-white">Submit for Treasury Verification</button>
+            <button data-action="submit-investment" id="submitInvestBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm text-white">Submit for Treasury Verification</button>
             <p id="investMsg" class="text-xs text-center"></p>
           </div>
 
@@ -178,9 +178,9 @@
               <p class="text-xs text-slate-400">Confirm identity before any capital is locked. <span id="kycPendingCount" class="text-amber-300"></span></p>
             </div>
             <div class="flex gap-2">
-              <button onclick="setKycFilter('pending')" id="kycFilterPending" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">Awaiting Review</button>
-              <button onclick="setKycFilter('all')" id="kycFilterAll" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">All Accounts</button>
-              <button onclick="loadKycRegistry()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
+              <button data-action="kyc-filter" data-filter="pending" id="kycFilterPending" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">Awaiting Review</button>
+              <button data-action="kyc-filter" data-filter="all" id="kycFilterAll" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">All Accounts</button>
+              <button data-action="refresh-kyc" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
             </div>
           </div>
           <div class="overflow-x-auto">
@@ -206,7 +206,7 @@
         <div class="glass rounded-2xl p-6 space-y-4">
         <div class="flex items-center justify-between">
           <h2 class="text-base font-semibold text-white">Treasury Verification &amp; Payout Queue</h2>
-          <button onclick="loadAllInvestments()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
+          <button data-action="refresh-queue" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs">
@@ -236,12 +236,12 @@
               <p class="text-xs text-slate-400">Append-only record of every treasury action. <span id="auditCount" class="text-slate-300"></span></p>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button onclick="setAuditFilter('all')" id="auditFilterAll" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">All</button>
-              <button onclick="setAuditFilter('deposits')" id="auditFilterDeposits" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Deposits</button>
-              <button onclick="setAuditFilter('kyc')" id="auditFilterKyc" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">KYC</button>
-              <button onclick="setAuditFilter('receipts')" id="auditFilterReceipts" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Receipts</button>
-              <button onclick="setAuditFilter('failures')" id="auditFilterFailures" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Failures</button>
-              <button onclick="loadAuditLog()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
+              <button data-action="audit-filter" data-filter="all" id="auditFilterAll" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">All</button>
+              <button data-action="audit-filter" data-filter="deposits" id="auditFilterDeposits" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Deposits</button>
+              <button data-action="audit-filter" data-filter="kyc" id="auditFilterKyc" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">KYC</button>
+              <button data-action="audit-filter" data-filter="receipts" id="auditFilterReceipts" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Receipts</button>
+              <button data-action="audit-filter" data-filter="failures" id="auditFilterFailures" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Failures</button>
+              <button data-action="refresh-audit" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
             </div>
           </div>
           <div class="overflow-x-auto">
@@ -260,7 +260,7 @@
           </div>
           <div class="flex items-center justify-between gap-3">
             <p id="auditMsg" class="text-xs"></p>
-            <button id="auditMore" onclick="loadMoreAudit()" class="hidden text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Load 50 More</button>
+            <button id="auditMore" data-action="audit-more" class="hidden text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Load 50 More</button>
           </div>
         </div>
       </div>
@@ -268,8 +268,8 @@
   </div>
 
   <!-- RECEIPT VIEWER -->
-  <div id="receiptModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" onclick="closeReceipt(event)">
-    <div class="glass rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-auto p-5 space-y-4" onclick="event.stopPropagation()">
+  <div id="receiptModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70">
+    <div class="glass rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-auto p-5 space-y-4">
       <div class="flex items-start justify-between gap-4">
         <div>
           <h3 class="text-base font-semibold text-white">Transfer Receipt</h3>
@@ -277,7 +277,7 @@
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <a id="receiptOpen" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300">Open Full Size</a>
-          <button onclick="closeReceipt()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Close</button>
+          <button data-action="close-receipt" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Close</button>
         </div>
       </div>
       <div id="receiptBody" class="rounded-xl bg-slate-900 border border-slate-800 min-h-[220px] flex items-center justify-center p-3 text-xs text-slate-400"></div>
@@ -313,13 +313,6 @@
 
     const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g,
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
-    // esc() is the wrong tool for a value sitting inside an inline handler:
-    // the HTML parser decodes entities before JS ever parses the attribute, so
-    // escaping there protects nothing. These are row ids, so hold them to a
-    // safe character set instead -- anything else yields a handler that does
-    // nothing rather than one that runs someone else's code.
-    const jsId = (v) => (/^[A-Za-z0-9_-]+$/.test(String(v == null ? '' : v)) ? String(v) : '');
 
     const INVESTMENT_STATUS_STYLES = {
       pending_verification: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
@@ -500,7 +493,7 @@
               <div class="text-right">
                 <p class="text-xs text-slate-400">${rejected ? 'Payout' : 'Net Payout'}</p>
                 <p class="font-bold ${rejected ? 'text-slate-500' : 'text-emerald-400'}">${rejected ? '—' : php(row.net_payout_php)}</p>
-                ${row.status === 'locked' ? `<button onclick="downloadCert('${jsId(row.id)}')" class="mt-1 text-[11px] underline text-sky-400">Download Certificate</button>` : ''}
+                ${row.status === 'locked' ? `<button data-action="download-cert" data-id="${esc(row.id)}" class="mt-1 text-[11px] underline text-sky-400">Download Certificate</button>` : ''}
               </div>
             </div>
           `;
@@ -723,9 +716,9 @@
             <td class="${held > 0 ? 'text-emerald-400 font-semibold' : 'text-slate-500'}">${held > 0 ? php(held) : '—'}</td>
             <td>${kycChip(status)}</td>
             <td class="space-x-1 whitespace-nowrap">
-              ${status !== 'verified' ? `<button onclick="setKyc('${jsId(p.id)}','verified')" class="px-2 py-1 rounded bg-emerald-600 text-white">Verify</button>` : ''}
-              ${status !== 'rejected' ? `<button onclick="setKyc('${jsId(p.id)}','rejected')" class="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>` : ''}
-              ${status !== 'pending' ? `<button onclick="setKyc('${jsId(p.id)}','pending')" class="px-2 py-1 rounded bg-slate-700 text-slate-200">Reopen</button>` : ''}
+              ${status !== 'verified' ? `<button data-action="set-kyc" data-id="${esc(p.id)}" data-status="verified" class="px-2 py-1 rounded bg-emerald-600 text-white">Verify</button>` : ''}
+              ${status !== 'rejected' ? `<button data-action="set-kyc" data-id="${esc(p.id)}" data-status="rejected" class="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>` : ''}
+              ${status !== 'pending' ? `<button data-action="set-kyc" data-id="${esc(p.id)}" data-status="pending" class="px-2 py-1 rounded bg-slate-700 text-slate-200">Reopen</button>` : ''}
             </td>
           </tr>
         `;
@@ -776,13 +769,13 @@
           <td class="text-emerald-400 font-semibold">${php(r.net_payout_php)}</td>
           <td>${esc(r.payment_method)}<br><span class="text-slate-400">${esc(r.payment_reference)}</span></td>
           <td>${r.receipt_path
-            ? `<button onclick="viewReceipt('${jsId(r.id)}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300">View</button>`
+            ? `<button data-action="view-receipt" data-id="${esc(r.id)}" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300">View</button>`
             : `<span class="text-slate-600">None</span>`}</td>
           <td>${statusChip(r.status)}</td>
           <td class="space-x-1">
-            ${r.status === 'pending_verification' ? `<button onclick="approveDeposit('${jsId(r.id)}',${r.duration_months})" class="px-2 py-1 rounded bg-emerald-600 text-white">Approve &amp; Lock</button>` : ''}
-            ${r.status === 'pending_verification' ? `<button onclick="rejectDeposit('${jsId(r.id)}')" class="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>` : ''}
-            ${r.status === 'locked' ? `<button onclick="markDisbursed('${jsId(r.id)}')" class="px-2 py-1 rounded bg-sky-600 text-white">Disburse Payout</button>` : ''}
+            ${r.status === 'pending_verification' ? `<button data-action="approve-deposit" data-id="${esc(r.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white">Approve &amp; Lock</button>` : ''}
+            ${r.status === 'pending_verification' ? `<button data-action="reject-deposit" data-id="${esc(r.id)}" class="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>` : ''}
+            ${r.status === 'locked' ? `<button data-action="disburse" data-id="${esc(r.id)}" class="px-2 py-1 rounded bg-sky-600 text-white">Disburse Payout</button>` : ''}
           </td>
         </tr>
       `).join('');
@@ -887,7 +880,9 @@
       const src = object.blobUrl || url;
 
       if (isImage) {
-        body.innerHTML = `<img src="${esc(src)}" alt="Transfer receipt for ${esc(inv.vault_ref)}" class="max-h-[70vh] w-auto rounded-lg" onerror="receiptRenderFailed('${jsId(inv.id)}')" />`;
+        body.innerHTML = `<img src="${esc(src)}" alt="Transfer receipt for ${esc(inv.vault_ref)}" class="max-h-[70vh] w-auto rounded-lg" />`;
+        // error does not bubble, so it cannot be delegated like the rest
+        body.querySelector('img').onerror = () => receiptRenderFailed(inv.id);
       } else {
         body.innerHTML = `<iframe src="${esc(src)}" title="Transfer receipt for ${esc(inv.vault_ref)}" class="w-full h-[70vh] rounded-lg bg-white"></iframe>`;
       }
@@ -904,8 +899,7 @@
       await logReceiptAccess(inv, 'render_failed');
     }
 
-    function closeReceipt(event) {
-      if (event && event.target !== event.currentTarget) return;
+    function closeReceipt() {
       document.getElementById('receiptModal').classList.add('hidden');
       document.getElementById('receiptBody').innerHTML = '';
       document.getElementById('receiptOpen').href = '#';
@@ -916,7 +910,7 @@
       if (e.key === 'Escape' && !document.getElementById('receiptModal').classList.contains('hidden')) closeReceipt();
     });
 
-    async function approveDeposit(id, months) {
+    async function approveDeposit(id) {
       const investment = allInvestments.find(i => i.id === id);
       const kyc = investment?.profiles?.kyc_status || 'pending';
       if (kyc !== 'verified') {
@@ -925,7 +919,7 @@
       }
       const now = new Date();
       const maturity = new Date(now);
-      maturity.setMonth(maturity.getMonth() + months);
+      maturity.setMonth(maturity.getMonth() + Number(investment.duration_months));
 
       await sb.from('vault_investments').update({
         status: 'locked',
@@ -1034,6 +1028,50 @@
 
       recalcPreview();
       loadInvestorPositions();
+    });
+
+    // Nothing in the markup is executable. Every control declares what it
+    // does with data-action, and this table is the only place those names are
+    // bound to code, so a database value can reach an attribute but never a
+    // JS context.
+    const CLICK_ACTIONS = {
+      'sign-out': () => signOut(),
+      'auth-mode': (el) => toggleAuthMode(el.dataset.mode),
+      'switch-view': (el) => switchView(el.dataset.view),
+      'set-unit': (el) => setUnit(el.dataset.unit),
+      'submit-investment': () => submitInvestment(),
+      'download-cert': (el) => downloadCert(el.dataset.id),
+      'kyc-filter': (el) => setKycFilter(el.dataset.filter),
+      'refresh-kyc': () => loadKycRegistry(),
+      'set-kyc': (el) => setKyc(el.dataset.id, el.dataset.status),
+      'refresh-queue': () => loadAllInvestments(),
+      'view-receipt': (el) => viewReceipt(el.dataset.id),
+      'approve-deposit': (el) => approveDeposit(el.dataset.id),
+      'reject-deposit': (el) => rejectDeposit(el.dataset.id),
+      'disburse': (el) => markDisbursed(el.dataset.id),
+      'audit-filter': (el) => setAuditFilter(el.dataset.filter),
+      'refresh-audit': () => loadAuditLog(),
+      'audit-more': () => loadMoreAudit(),
+      'close-receipt': () => closeReceipt()
+    };
+
+    document.addEventListener('click', (e) => {
+      if (!(e.target instanceof Element)) return;
+      // the backdrop closes the viewer only when the click lands on it
+      // directly, which is why the panel inside needs no stopPropagation
+      if (e.target.id === 'receiptModal') { closeReceipt(); return; }
+      const el = e.target.closest('[data-action]');
+      if (!el) return;
+      const handler = CLICK_ACTIONS[el.dataset.action];
+      if (handler) handler(el);
+    });
+
+    document.addEventListener('input', (e) => {
+      if (e.target instanceof Element && e.target.dataset.action === 'recalc') recalcPreview();
+    });
+
+    document.addEventListener('submit', (e) => {
+      if (e.target instanceof Element && e.target.id === 'authForm') handleAuth(e);
     });
 
     if ('serviceWorker' in navigator) {
