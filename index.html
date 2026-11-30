@@ -286,9 +286,11 @@
   </div>
 
   <script>
-    // REPLACE WITH YOUR SUPABASE PROJECT URL AND ANON KEY
-    const SUPABASE_URL = 'YOUR_SUPABASE_URL';
-    const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+    // CapitalVault production project (ap-southeast-1). The publishable key is
+    // public by design: it ships in client-side JS and carries no privilege of
+    // its own -- RLS is what protects the data.
+    const SUPABASE_URL = 'https://wmxgnitztdniziaufjsi.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_BS9QBOPKWLSvpIjGEtARDQ_1YvRorT3';
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     let currentUser = null;
