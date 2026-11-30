@@ -311,6 +311,19 @@
 
     const php = (n) => '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+    const INVESTMENT_STATUS_STYLES = {
+      pending_verification: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
+      locked: 'bg-sky-500/15 text-sky-300 border border-sky-500/30',
+      matured: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+      disbursed: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+      rejected: 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+    };
+
+    function statusChip(status) {
+      const s = status || '';
+      return `<span class="text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wide whitespace-nowrap ${INVESTMENT_STATUS_STYLES[s] || 'bg-slate-700/40 text-slate-300'}">${s.replace(/_/g, ' ')}</span>`;
+    }
+
     function toggleAuthMode(mode) {
       authMode = mode;
       document.getElementById('registerFields').classList.toggle('hidden', mode === 'login');
@@ -466,7 +479,7 @@
               <div>
                 <div class="flex items-center gap-2">
                   <span class="font-mono font-bold text-white text-xs">${row.vault_ref}</span>
-                  <span class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-emerald-400 uppercase">${row.status.replace('_', ' ')}</span>
+                  ${statusChip(row.status)}
                 </div>
                 <p class="text-xs text-slate-400 mt-1">Principal: <strong class="text-slate-200">${php(row.principal_php)}</strong> • Term: ${row.duration_months} mos @ ${row.monthly_rate_pct}%/mo</p>
                 <p class="text-[11px] text-slate-500">Maturity Date: ${mat}</p>
@@ -510,7 +523,7 @@
     }
 
     const AUDIT_ACTION_SETS = {
-      deposits: ['DEPOSIT_SUBMITTED', 'DEPOSIT_APPROVED_AND_LOCKED', 'MATURITY_PAYOUT_DISBURSED'],
+      deposits: ['DEPOSIT_SUBMITTED', 'DEPOSIT_APPROVED_AND_LOCKED', 'DEPOSIT_REJECTED', 'MATURITY_PAYOUT_DISBURSED'],
       kyc: ['KYC_VERIFIED', 'KYC_REJECTED', 'KYC_PENDING'],
       receipts: ['RECEIPT_VIEWED', 'RECEIPT_VIEW_FAILED']
     };
@@ -518,6 +531,7 @@
     const AUDIT_ACTION_STYLES = {
       DEPOSIT_SUBMITTED: 'bg-sky-500/15 text-sky-300',
       DEPOSIT_APPROVED_AND_LOCKED: 'bg-emerald-500/15 text-emerald-300',
+      DEPOSIT_REJECTED: 'bg-rose-500/15 text-rose-300',
       MATURITY_PAYOUT_DISBURSED: 'bg-emerald-500/15 text-emerald-300',
       KYC_VERIFIED: 'bg-emerald-500/15 text-emerald-300',
       KYC_REJECTED: 'bg-rose-500/15 text-rose-300',
@@ -556,6 +570,9 @@
       }
       if (row.action.startsWith('RECEIPT_')) {
         return [m.outcome, m.detail].filter(Boolean).join(' — ') || '—';
+      }
+      if (row.action === 'DEPOSIT_REJECTED') {
+        return m.reason ? `${php(m.principal)} — ${m.reason}` : '—';
       }
       if (row.action === 'DEPOSIT_SUBMITTED' && m.principal != null) {
         return `${php(m.principal)} for ${m.months} months`;
@@ -746,9 +763,10 @@
           <td>${r.receipt_path
             ? `<button onclick="viewReceipt('${r.id}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300">View</button>`
             : `<span class="text-slate-600">None</span>`}</td>
-          <td class="uppercase text-amber-300">${r.status.replace('_', ' ')}</td>
+          <td>${statusChip(r.status)}</td>
           <td class="space-x-1">
             ${r.status === 'pending_verification' ? `<button onclick="approveDeposit('${r.id}',${r.duration_months})" class="px-2 py-1 rounded bg-emerald-600 text-white">Approve &amp; Lock</button>` : ''}
+            ${r.status === 'pending_verification' ? `<button onclick="rejectDeposit('${r.id}')" class="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>` : ''}
             ${r.status === 'locked' ? `<button onclick="markDisbursed('${r.id}')" class="px-2 py-1 rounded bg-sky-600 text-white">Disburse Payout</button>` : ''}
           </td>
         </tr>
@@ -906,6 +924,46 @@
         investment_id: id,
         action: 'DEPOSIT_APPROVED_AND_LOCKED'
       });
+      loadAllInvestments();
+      loadInvestorPositions();
+    }
+
+    // Only a deposit still awaiting verification can be rejected. Once it is
+    // locked the capital is committed and the lifecycle runs to maturity, so
+    // there is deliberately no path back from locked to rejected.
+    async function rejectDeposit(id) {
+      const investment = allInvestments.find(i => i.id === id);
+      if (!investment) return;
+      if (investment.status !== 'pending_verification') {
+        alert(`${investment.vault_ref} is ${investment.status.replace(/_/g, ' ')} and can no longer be rejected.`);
+        return;
+      }
+
+      const reason = prompt(
+        `Reject ${investment.vault_ref} from ${investment.profiles?.full_name || 'this investor'} for ${php(investment.principal_php)}?\n\n` +
+        `No capital is locked and no yield accrues. Give a reason for the audit ledger:`);
+      if (reason === null) return;
+      if (!reason.trim()) {
+        alert('A reason is required to reject a deposit.');
+        return;
+      }
+
+      const { error } = await sb.from('vault_investments')
+        .update({ status: 'rejected', approved_by: currentUser.id })
+        .eq('id', id);
+
+      if (error) {
+        alert('Could not reject this deposit: ' + error.message);
+        return;
+      }
+
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        investment_id: id,
+        action: 'DEPOSIT_REJECTED',
+        metadata: { vault_ref: investment.vault_ref, reason: reason.trim(), principal: investment.principal_php }
+      });
+
       loadAllInvestments();
       loadInvestorPositions();
     }
