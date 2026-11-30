@@ -589,6 +589,16 @@
       return rest.length ? rest.map(k => `${k}: ${m[k]}`).join(', ') : '—';
     }
 
+    // Every admin action writes to the ledger, so the ledger follows them
+    // rather than waiting for its own Refresh button. The current filter and
+    // page size are globals, so a refresh keeps whatever view the admin had.
+    // Skipped when the ledger is not on screen: audit_logs is admin-only, and
+    // an investor would spend a round trip to read nothing.
+    async function refreshLedgerIfOpen() {
+      if (document.getElementById('adminView').classList.contains('hidden')) return;
+      await loadAuditLog();
+    }
+
     function setAuditFilter(filter) {
       auditFilter = filter;
       auditLimit = AUDIT_PAGE_SIZE;
@@ -748,6 +758,7 @@
 
       await loadKycRegistry();
       loadAllInvestments();
+      refreshLedgerIfOpen();
       msg.className = 'text-xs text-emerald-400';
       msg.textContent = `${profile.full_name} is now ${status.toUpperCase()}.`;
     }
@@ -793,6 +804,7 @@
         action: outcome === 'ok' ? 'RECEIPT_VIEWED' : 'RECEIPT_VIEW_FAILED',
         metadata
       });
+      refreshLedgerIfOpen();
     }
 
     const RECEIPT_IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'heic'];
@@ -935,6 +947,7 @@
       });
       loadAllInvestments();
       loadInvestorPositions();
+      refreshLedgerIfOpen();
     }
 
     // Only a deposit still awaiting verification can be rejected. Once it is
@@ -975,6 +988,7 @@
 
       loadAllInvestments();
       loadInvestorPositions();
+      refreshLedgerIfOpen();
     }
 
     async function markDisbursed(id) {
@@ -990,6 +1004,7 @@
       });
       loadAllInvestments();
       loadInvestorPositions();
+      refreshLedgerIfOpen();
     }
 
     // Sequenced so actor names and vault refs are resolvable by the time the
