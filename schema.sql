@@ -223,3 +223,25 @@ alter table public.vault_investments
 alter table public.vault_investments
   add constraint vault_investments_rejection_reason_check
   check (rejection_reason is null or status = 'rejected');
+
+-- 15. Function Hardening
+-- Supabase's linter flags two things about the SECURITY DEFINER functions
+-- above: a mutable search_path, and that all of them are reachable over the
+-- REST API at /rest/v1/rpc/. Pin the search_path on the two that lack it
+-- (enforce_yield_tier already sets its own), and take EXECUTE away from the
+-- API roles for the two trigger functions, which Postgres refuses to call
+-- directly in any case. Triggers keep firing: EXECUTE on a trigger function
+-- is checked when the trigger is created, not each time it runs.
+alter function public.handle_new_user() set search_path = public, pg_temp;
+alter function public.is_admin() set search_path = public, pg_temp;
+
+-- Revoking from anon and authenticated alone changes nothing: Postgres
+-- grants EXECUTE to PUBLIC by default, and that grant is what the API roles
+-- are actually using. PUBLIC has to be named for the revoke to bite.
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.enforce_yield_tier() from public, anon, authenticated;
+
+-- is_admin KEEPS its EXECUTE grant on purpose. Row-level security policies
+-- are evaluated with the privileges of the role running the query, so the
+-- policies in sections 8 and 11 that call it would fail with "permission
+-- denied for function is_admin" for every admin if it were revoked here.
