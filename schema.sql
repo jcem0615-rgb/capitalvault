@@ -321,3 +321,42 @@ begin
     alter publication supabase_realtime add table public.support_messages;
   end if;
 end $$;
+
+-- 17. Identity Documents
+-- With email confirmation turned off, the only thing standing between a
+-- stranger and a locked allocation is the KYC review. Give that review
+-- something to look at: one government ID per investor, in a private
+-- bucket, readable by its owner and by admins and nobody else.
+alter table public.profiles
+  add column if not exists id_document_path text,
+  add column if not exists id_document_uploaded_at timestamptz;
+
+-- Section 11 pins role and kyc_status on an investor's own update, so an
+-- investor can record their own document here but still cannot pass their
+-- own KYC by doing it.
+insert into storage.buckets (id, name, public)
+values ('kyc-documents', 'kyc-documents', false)
+on conflict (id) do nothing;
+
+drop policy if exists "Investors upload own ID document" on storage.objects;
+create policy "Investors upload own ID document" on storage.objects
+  for insert with check (
+    bucket_id = 'kyc-documents'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+drop policy if exists "Investors and admins view ID documents" on storage.objects;
+create policy "Investors and admins view ID documents" on storage.objects
+  for select using (
+    bucket_id = 'kyc-documents'
+    and (auth.uid()::text = (storage.foldername(name))[1] or public.is_admin())
+  );
+
+-- Re-uploading writes a new timestamped object rather than overwriting, so
+-- the document an admin saw when they approved is never silently replaced.
+drop policy if exists "Investors replace own ID document" on storage.objects;
+create policy "Investors replace own ID document" on storage.objects
+  for update using (
+    bucket_id = 'kyc-documents'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  );

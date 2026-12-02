@@ -160,6 +160,23 @@
             <p id="investMsg" class="text-xs text-center"></p>
           </div>
 
+          <!-- Identity Verification -->
+          <div class="lg:col-span-12 glass rounded-2xl p-6 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-base font-semibold text-white">Identity Verification</h2>
+                <p class="text-xs text-slate-400">One government-issued ID. The treasury checks it before any capital is locked.</p>
+              </div>
+              <span id="idDocState" class="text-xs"></span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="idDocFile" type="file" accept="image/*,.pdf" class="text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-slate-200" />
+              <button data-action="upload-id" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white">Upload ID</button>
+            </div>
+            <p class="text-[11px] text-slate-500">Stored in a private vault. Only you and the treasury administrator can open it.</p>
+            <p id="idDocMsg" class="text-xs"></p>
+          </div>
+
           <!-- Vault Support -->
           <div class="lg:col-span-12 glass rounded-2xl p-6 space-y-4 order-last">
             <div>
@@ -228,6 +245,7 @@
                   <th>NDA Accepted</th>
                   <th>Registered</th>
                   <th>Capital Held</th>
+                  <th>ID</th>
                   <th>KYC</th>
                   <th>Decision</th>
                 </tr>
@@ -301,6 +319,91 @@
         </div>
       </div>
     </main>
+    <footer class="mt-8 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-center gap-4 text-[11px] text-slate-500">
+      <button data-action="legal-open" data-doc="privacy" class="hover:text-slate-300 underline">Privacy Policy</button>
+      <button data-action="legal-open" data-doc="terms" class="hover:text-slate-300 underline">Terms of Use</button>
+      <span>CapitalVault &middot; allocations are tracked by Vault Reference ID only</span>
+    </footer>
+  </div>
+
+  <!-- LEGAL -->
+  <div id="legalModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+    <div class="glass rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-auto p-6 space-y-4">
+      <div class="flex items-start justify-between gap-4">
+        <div class="flex gap-2">
+          <button data-action="legal-tab" data-doc="privacy" id="legalTabPrivacy" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white">Privacy Policy</button>
+          <button data-action="legal-tab" data-doc="terms" id="legalTabTerms" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300">Terms of Use</button>
+        </div>
+        <button data-action="legal-close" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0">Close</button>
+      </div>
+
+      <div id="legalPrivacy" class="space-y-3 text-xs text-slate-300 leading-relaxed">
+        <h3 class="text-base font-semibold text-white">Privacy Policy</h3>
+        <p class="text-slate-400">How CapitalVault, operated by <span class="text-amber-300">[registered entity name]</span>, handles personal data under the Data Privacy Act of 2012 (RA 10173).</p>
+
+        <p class="font-semibold text-slate-100 pt-1">What we collect</p>
+        <ul class="list-disc pl-5 space-y-1">
+          <li><strong>Account</strong> &mdash; full legal name, email address, mobile number, and the date you accepted the confidentiality notice. Your password is hashed by our authentication provider and is never visible to us.</li>
+          <li><strong>Identity</strong> &mdash; the government-issued ID you upload, which is sensitive personal information under RA 10173.</li>
+          <li><strong>Allocations</strong> &mdash; principal, term, rate, interest, withholding tax, payout, payment channel, transfer reference, and the transfer receipt you upload.</li>
+          <li><strong>Support</strong> &mdash; messages you exchange with the treasury desk.</li>
+          <li><strong>Activity</strong> &mdash; an append-only audit record of actions taken on your account, including each time an administrator opens your ID or your receipt.</li>
+        </ul>
+
+        <p class="font-semibold text-slate-100 pt-1">Why we collect it</p>
+        <p>To verify your identity before capital is locked, to process and account for your allocations, to deduct and remit withholding tax, to answer your questions, and to keep an auditable record of every decision made about your money.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">Who can see it</p>
+        <p>You, and the treasury administrator. Access is enforced in the database itself by row-level security, not only in the interface: an investor's queries cannot return another investor's records. ID documents and receipts are held in private storage and are opened through short-lived links that expire within two minutes.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">Where it is stored</p>
+        <p>In a managed PostgreSQL database and object storage operated by Supabase in Singapore (ap-southeast-1), with the application served by Vercel. Both are processors acting on our instructions.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">How long we keep it</p>
+        <p>For the life of your allocations and afterwards for as long as tax, accounting and anti-money-laundering obligations require, after which records are deleted or anonymised. The audit record is append-only and is retained for the same period.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">Your rights</p>
+        <p>Under RA 10173 you may ask for access to your data, correction of anything inaccurate, erasure or blocking in the circumstances the law allows, and you may object to processing. You may lodge a complaint with the National Privacy Commission. Write to <span class="text-amber-300">[data protection contact email]</span> and we will respond within the period the law prescribes.</p>
+
+        <p class="text-[11px] text-slate-500 pt-1">Last updated <span class="text-slate-400">[date]</span>. We will tell you here when this changes.</p>
+      </div>
+
+      <div id="legalTerms" class="hidden space-y-3 text-xs text-slate-300 leading-relaxed">
+        <h3 class="text-base font-semibold text-white">Terms of Use</h3>
+        <p class="text-slate-400">The terms on which <span class="text-amber-300">[registered entity name]</span> provides CapitalVault.</p>
+
+        <div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30">
+          <p class="font-semibold text-rose-300 mb-1">Your capital is at risk</p>
+          <p>The rates shown are the terms on which the treasury accepts an allocation. They are not a guarantee of return, and they are not a deposit: your funds are not insured by the PDIC or any similar scheme. You may receive less than you contributed, including nothing at all, if the underlying ventures do not perform or the treasury cannot meet its obligations. Allocate only what you can afford to lose.</p>
+        </div>
+
+        <p class="font-semibold text-slate-100 pt-1">1. Eligibility</p>
+        <p>Registration is by invitation. You must be at least 18 years old, acting for yourself, and able to provide a valid government-issued ID. We may decline or withdraw access at our discretion.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">2. Confidentiality</p>
+        <p>The ventures, clients and deployments your capital is allocated to are confidential and are not disclosed to you. Your allocation is identified by a Vault Reference ID. You agree not to seek out, publish or pass on details of the underlying positions.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">3. Deposits and verification</p>
+        <p>An allocation begins as a request. The treasury checks it against your transfer receipt and may reject it, with a reason shown to you. Your identity must be verified before any capital is locked. Nothing accrues until the allocation is locked.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">4. Lock-in</p>
+        <p>Once locked, your principal stays locked until the maturity date for the term you chose. This application provides no early withdrawal. Any early release is at the treasury's sole discretion and outside these terms.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">5. Yield and tax</p>
+        <p>Your monthly rate is the published tier rate for your term, applied as simple interest and computed by the system when the allocation is created. A final withholding tax of 20% is deducted from gross interest in accordance with Philippine tax rules, and every figure shown to you is net of it.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">6. Payout</p>
+        <p>At maturity the net payout is disbursed to the channel on record. Disbursement is recorded against your allocation and in the audit ledger.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">7. Your obligations</p>
+        <p>Give accurate information, keep your credentials to yourself, and tell us promptly if your account is used without your knowledge. Funds must be lawfully yours; we may suspend an account and report where the law requires.</p>
+
+        <p class="font-semibold text-slate-100 pt-1">8. Changes and governing law</p>
+        <p>We may change these terms and will post the change here. These terms are governed by the laws of the Republic of the Philippines, and disputes fall to the courts of <span class="text-amber-300">[venue]</span>.</p>
+
+        <p class="text-[11px] text-slate-500 pt-1">Last updated <span class="text-slate-400">[date]</span>. Contact <span class="text-amber-300">[contact email]</span>.</p>
+      </div>
+    </div>
   </div>
 
   <!-- REGISTRATION NOTICE -->
@@ -334,7 +437,9 @@
         </div>
       </div>
 
-      <p class="text-[11px] text-slate-500">Continuing records the date and time of your acceptance against your account.</p>
+      <p class="text-[11px] text-slate-500">Continuing records the date and time of your acceptance against your account, and confirms you accept the
+        <button data-action="legal-open" data-doc="terms" class="underline text-slate-400 hover:text-slate-200">Terms of Use</button> and
+        <button data-action="legal-open" data-doc="privacy" class="underline text-slate-400 hover:text-slate-200">Privacy Policy</button>.</p>
 
       <div class="flex items-center justify-end gap-2 pt-1">
         <button data-action="nda-decline" class="text-xs px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Decline</button>
@@ -348,7 +453,7 @@
     <div class="glass rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-auto p-5 space-y-4">
       <div class="flex items-start justify-between gap-4">
         <div>
-          <h3 class="text-base font-semibold text-white">Transfer Receipt</h3>
+          <h3 id="docTitle" class="text-base font-semibold text-white">Transfer Receipt</h3>
           <p id="receiptMeta" class="text-xs text-slate-400 mt-0.5"></p>
         </div>
         <div class="flex items-center gap-2 shrink-0">
@@ -438,6 +543,21 @@
       document.getElementById('ndaModal').classList.add('hidden');
       document.getElementById('ndaCheck').checked = false;
       toggleAuthMode('login');
+    }
+
+    function showLegal(doc) {
+      const privacy = doc !== 'terms';
+      document.getElementById('legalPrivacy').classList.toggle('hidden', !privacy);
+      document.getElementById('legalTerms').classList.toggle('hidden', privacy);
+      const active = 'px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white';
+      const idle = 'px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300';
+      document.getElementById('legalTabPrivacy').className = privacy ? active : idle;
+      document.getElementById('legalTabTerms').className = privacy ? idle : active;
+      document.getElementById('legalModal').classList.remove('hidden');
+    }
+
+    function closeLegal() {
+      document.getElementById('legalModal').classList.add('hidden');
     }
 
     async function handleAuth(e) {
@@ -810,7 +930,8 @@
 
     const AUDIT_ACTION_SETS = {
       deposits: ['DEPOSIT_SUBMITTED', 'DEPOSIT_APPROVED_AND_LOCKED', 'DEPOSIT_REJECTED', 'MATURITY_PAYOUT_DISBURSED'],
-      kyc: ['KYC_VERIFIED', 'KYC_REJECTED', 'KYC_PENDING'],
+      kyc: ['KYC_VERIFIED', 'KYC_REJECTED', 'KYC_PENDING',
+            'ID_DOCUMENT_UPLOADED', 'ID_DOCUMENT_VIEWED', 'ID_DOCUMENT_VIEW_FAILED'],
       receipts: ['RECEIPT_VIEWED', 'RECEIPT_VIEW_FAILED']
     };
 
@@ -823,6 +944,9 @@
       KYC_REJECTED: 'bg-rose-500/15 text-rose-300',
       KYC_PENDING: 'bg-amber-500/15 text-amber-300',
       RECEIPT_VIEWED: 'bg-slate-600/30 text-slate-300',
+      ID_DOCUMENT_UPLOADED: 'bg-sky-500/15 text-sky-300',
+      ID_DOCUMENT_VIEWED: 'bg-slate-600/30 text-slate-300',
+      ID_DOCUMENT_VIEW_FAILED: 'bg-rose-500/15 text-rose-300',
       RECEIPT_VIEW_FAILED: 'bg-rose-500/15 text-rose-300'
     };
 
@@ -855,6 +979,9 @@
       if (row.action.startsWith('KYC_')) {
         const to = row.action.replace('KYC_', '').toLowerCase();
         return m.previous_status ? `${m.previous_status} → ${to}` : to;
+      }
+      if (row.action.startsWith('ID_DOCUMENT_')) {
+        return [m.email, m.outcome, m.detail].filter(Boolean).join(' — ') || '—';
       }
       if (row.action.startsWith('RECEIPT_')) {
         return [m.outcome, m.detail].filter(Boolean).join(' — ') || '—';
@@ -984,7 +1111,7 @@
 
       const tbody = document.getElementById('kycTableBody');
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="py-4 text-center text-slate-500">No accounts in this view.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="py-4 text-center text-slate-500">No accounts in this view.</td></tr>`;
         return;
       }
 
@@ -1004,6 +1131,9 @@
             <td class="text-slate-400">${nda}</td>
             <td class="text-slate-400">${joined}</td>
             <td class="${held > 0 ? 'text-emerald-400 font-semibold' : 'text-slate-500'}">${held > 0 ? php(held) : '—'}</td>
+            <td>${p.id_document_path
+              ? `<button data-action="view-id" data-id="${esc(p.id)}" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300">View</button>`
+              : `<span class="text-amber-400/70">None</span>`}</td>
             <td>${kycChip(status)}</td>
             <td class="space-x-1 whitespace-nowrap">
               ${status !== 'verified' ? `<button data-action="set-kyc" data-id="${esc(p.id)}" data-status="verified" class="px-2 py-1 rounded bg-emerald-600 text-white">Verify</button>` : ''}
@@ -1020,6 +1150,8 @@
       if (!profile) return;
       const previous = profile.kyc_status || 'pending';
       const verb = status === 'verified' ? 'VERIFY' : status === 'rejected' ? 'REJECT' : 'REOPEN';
+      if (status === 'verified' && !profile.id_document_path &&
+          !confirm(`${profile.full_name} has no ID document on file.\n\nVerify their KYC anyway?`)) return;
       if (!confirm(`${verb} KYC for ${profile.full_name} (${profile.email})?\n\nCurrent status: ${previous.toUpperCase()}\nThis decision is written to the audit ledger.`)) return;
 
       const msg = document.getElementById('kycMsg');
@@ -1114,57 +1246,54 @@
       }
     }
 
-    async function viewReceipt(id) {
-      const inv = allInvestments.find(i => i.id === id);
-      if (!inv) return;
+    // One presenter for everything the vault holds privately. `noun` only
+    // changes the wording; `log(outcome, detail)` is what ties the view to
+    // the right audit action.
+    async function presentDocument({ bucket, path, title, meta, noun, log }) {
       const body = document.getElementById('receiptBody');
       const open = document.getElementById('receiptOpen');
 
-      document.getElementById('receiptMeta').textContent =
-        `${inv.vault_ref} • ${inv.profiles?.full_name || 'Investor'} • ${php(inv.principal_php)} via ${inv.payment_method} (ref ${inv.payment_reference})`;
+      document.getElementById('docTitle').textContent = title;
+      document.getElementById('receiptMeta').textContent = meta;
       open.classList.add('hidden');
       releaseReceiptBlob();
       body.innerHTML = '<span class="text-slate-400">Generating signed link…</span>';
       document.getElementById('receiptModal').classList.remove('hidden');
 
-      if (!inv.receipt_path) {
-        body.innerHTML = '<span class="text-amber-300">No receipt was attached to this deposit.</span>';
-        await logReceiptAccess(inv, 'no_receipt_attached');
+      if (!path) {
+        body.innerHTML = `<span class="text-amber-300">No ${esc(noun)} is on file.</span>`;
+        await log('no_document_on_file');
         return;
       }
 
-      const { data, error } = await sb.storage
-        .from('payment-receipts')
-        .createSignedUrl(inv.receipt_path, 120);
-
+      const { data, error } = await sb.storage.from(bucket).createSignedUrl(path, 120);
       if (error || !data || !data.signedUrl) {
         const reason = error ? error.message : 'no link was returned';
-        body.innerHTML = `<span class="text-rose-400">Could not open the receipt: ${esc(reason)}</span>`;
-        await logReceiptAccess(inv, 'signed_url_failed', reason);
+        body.innerHTML = `<span class="text-rose-400">Could not open the ${esc(noun)}: ${esc(reason)}</span>`;
+        await log('signed_url_failed', reason);
         return;
       }
 
       const url = data.signedUrl;
       open.href = url;
       open.classList.remove('hidden');
-      const ext = (inv.receipt_path.split('.').pop() || '').toLowerCase();
-
+      const ext = (path.split('.').pop() || '').toLowerCase();
       const isImage = RECEIPT_IMAGE_TYPES.includes(ext);
       const isPdf = ext === 'pdf';
 
       if (!isImage && !isPdf) {
-        body.innerHTML = `<span class="text-slate-300">This receipt is a .${esc(ext)} file, which cannot be previewed here. Use Open Full Size to download it.</span>`;
-        await logReceiptAccess(inv, 'ok');
+        body.innerHTML = `<span class="text-slate-300">This ${esc(noun)} is a .${esc(ext)} file, which cannot be previewed here. Use Open Full Size to download it.</span>`;
+        await log('ok');
         return;
       }
 
-      body.innerHTML = '<span class="text-slate-400">Retrieving receipt from the vault…</span>';
+      body.innerHTML = '<span class="text-slate-400">Retrieving it from the vault…</span>';
       const object = await fetchReceiptObject(url);
 
       if (object.status) {
         body.innerHTML = `<span class="text-rose-400">The vault issued a link but would not serve the file (HTTP ${object.status}). It may have been removed from the bucket.</span>`;
         open.classList.add('hidden');
-        await logReceiptAccess(inv, 'render_failed', 'HTTP ' + object.status);
+        await log('render_failed', 'HTTP ' + object.status);
         return;
       }
 
@@ -1172,23 +1301,118 @@
       const src = object.blobUrl || url;
 
       if (isImage) {
-        body.innerHTML = `<img src="${esc(src)}" alt="Transfer receipt for ${esc(inv.vault_ref)}" class="max-h-[70vh] w-auto rounded-lg" />`;
-        // error does not bubble, so it cannot be delegated like the rest
-        body.querySelector('img').onerror = () => receiptRenderFailed(inv.id);
+        body.innerHTML = `<img src="${esc(src)}" alt="${esc(title)}" class="max-h-[70vh] w-auto rounded-lg" />`;
+        // error does not bubble, so this one is bound rather than delegated
+        body.querySelector('img').onerror = async () => {
+          body.innerHTML = '<span class="text-rose-400">The vault issued a link but the file could not be loaded. It may have been removed, or the link expired before it was fetched.</span>';
+          await log('render_failed');
+        };
       } else {
-        body.innerHTML = `<iframe src="${esc(src)}" title="Transfer receipt for ${esc(inv.vault_ref)}" class="w-full h-[70vh] rounded-lg bg-white"></iframe>`;
+        body.innerHTML = `<iframe src="${esc(src)}" title="${esc(title)}" class="w-full h-[70vh] rounded-lg bg-white"></iframe>`;
       }
 
-      await logReceiptAccess(inv, 'ok',
-        object.unverified ? 'served unverified: ' + object.unverified : undefined);
+      await log('ok', object.unverified ? 'served unverified: ' + object.unverified : undefined);
     }
 
-    async function receiptRenderFailed(id) {
+    async function viewReceipt(id) {
       const inv = allInvestments.find(i => i.id === id);
       if (!inv) return;
-      document.getElementById('receiptBody').innerHTML =
-        '<span class="text-rose-400">The vault issued a link but the file could not be loaded. It may have been removed, or the link expired before it was fetched.</span>';
-      await logReceiptAccess(inv, 'render_failed');
+      await presentDocument({
+        bucket: 'payment-receipts',
+        path: inv.receipt_path,
+        title: 'Transfer Receipt',
+        noun: 'receipt',
+        meta: `${inv.vault_ref} • ${inv.profiles?.full_name || 'Investor'} • ${php(inv.principal_php)} via ${inv.payment_method} (ref ${inv.payment_reference})`,
+        log: (outcome, detail) => logReceiptAccess(inv, outcome === 'no_document_on_file' ? 'no_receipt_attached' : outcome, detail)
+      });
+    }
+
+    async function viewIdDocument(profileId) {
+      const profile = allProfiles.find(p => p.id === profileId);
+      if (!profile) return;
+      await presentDocument({
+        bucket: 'kyc-documents',
+        path: profile.id_document_path,
+        title: 'Government ID',
+        noun: 'ID document',
+        meta: `${profile.full_name} • ${profile.email} • KYC ${profile.kyc_status}`,
+        log: (outcome, detail) => logIdDocumentAccess(profile, outcome, detail)
+      });
+    }
+
+    async function logIdDocumentAccess(profile, outcome, detail) {
+      const metadata = { investor_id: profile.id, email: profile.email, outcome };
+      if (detail) metadata.detail = detail;
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        action: outcome === 'ok' ? 'ID_DOCUMENT_VIEWED' : 'ID_DOCUMENT_VIEW_FAILED',
+        metadata
+      });
+      refreshLedgerIfOpen();
+    }
+
+    // The investor records their own document. Section 11 keeps kyc_status
+    // out of their reach, so uploading is a request for review, not a pass.
+    async function uploadIdDocument() {
+      const input = document.getElementById('idDocFile');
+      const msg = document.getElementById('idDocMsg');
+      const file = input.files[0];
+      if (!file) {
+        msg.className = 'text-xs text-amber-300';
+        msg.textContent = 'Choose a file first.';
+        return;
+      }
+
+      msg.className = 'text-xs text-slate-400';
+      msg.textContent = 'Uploading…';
+      const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const path = `${currentUser.id}/id-${Date.now()}.${ext}`;
+
+      const { error: upErr } = await sb.storage.from('kyc-documents').upload(path, file);
+      if (upErr) {
+        msg.className = 'text-xs text-rose-400';
+        msg.textContent = 'Upload failed: ' + upErr.message;
+        return;
+      }
+
+      const stamp = new Date().toISOString();
+      const { error } = await sb.from('profiles')
+        .update({ id_document_path: path, id_document_uploaded_at: stamp })
+        .eq('id', currentUser.id);
+      if (error) {
+        msg.className = 'text-xs text-rose-400';
+        msg.textContent = 'Uploaded, but not recorded: ' + error.message;
+        return;
+      }
+
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        action: 'ID_DOCUMENT_UPLOADED',
+        metadata: { investor_id: currentUser.id, path }
+      });
+
+      currentProfile.id_document_path = path;
+      currentProfile.id_document_uploaded_at = stamp;
+      input.value = '';
+      renderIdDocState();
+      msg.className = 'text-xs text-emerald-400';
+      msg.textContent = 'Received. The treasury will review it before your capital is locked.';
+      refreshLedgerIfOpen();
+      loadKycRegistry();
+    }
+
+    function renderIdDocState() {
+      const el = document.getElementById('idDocState');
+      if (!el || !currentProfile) return;
+      if (currentProfile.id_document_path) {
+        const when = currentProfile.id_document_uploaded_at
+          ? new Date(currentProfile.id_document_uploaded_at).toLocaleDateString('en-PH') : '';
+        el.textContent = `On file${when ? ' \u00b7 ' + when : ''}`;
+        el.className = 'text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+      } else {
+        el.textContent = 'Not yet provided';
+        el.className = 'text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30';
+      }
     }
 
     function closeReceipt() {
@@ -1204,7 +1428,8 @@
         if (e.target.id === 'inboxInput') { sendAdminReply(); return; }
       }
       if (e.key !== 'Escape') return;
-      if (!document.getElementById('receiptModal').classList.contains('hidden')) closeReceipt();
+      if (!document.getElementById('legalModal').classList.contains('hidden')) closeLegal();
+      else if (!document.getElementById('receiptModal').classList.contains('hidden')) closeReceipt();
       else if (!document.getElementById('ndaModal').classList.contains('hidden')) declineNda();
     });
 
@@ -1339,6 +1564,7 @@
       loadInvestorPositions();
       loadSupportThread();
       subscribeSupport();
+      renderIdDocState();
     });
 
     // Nothing in the markup is executable. Every control declares what it
@@ -1348,6 +1574,9 @@
     const CLICK_ACTIONS = {
       'sign-out': () => signOut(),
       'auth-mode': (el) => (el.dataset.mode === 'register' ? openNdaNotice() : toggleAuthMode('login')),
+      'legal-open': (el) => showLegal(el.dataset.doc),
+      'legal-tab': (el) => showLegal(el.dataset.doc),
+      'legal-close': () => closeLegal(),
       'nda-accept': () => acceptNda(),
       'nda-decline': () => declineNda(),
       'switch-view': (el) => switchView(el.dataset.view),
@@ -1359,6 +1588,8 @@
       'set-kyc': (el) => setKyc(el.dataset.id, el.dataset.status),
       'refresh-queue': () => loadAllInvestments(),
       'view-receipt': (el) => viewReceipt(el.dataset.id),
+      'view-id': (el) => viewIdDocument(el.dataset.id),
+      'upload-id': () => uploadIdDocument(),
       'approve-deposit': (el) => approveDeposit(el.dataset.id),
       'reject-deposit': (el) => rejectDeposit(el.dataset.id),
       'disburse': (el) => markDisbursed(el.dataset.id),
@@ -1378,6 +1609,7 @@
       // directly, which is why the panel inside needs no stopPropagation
       if (e.target.id === 'receiptModal') { closeReceipt(); return; }
       if (e.target.id === 'ndaModal') { declineNda(); return; }
+      if (e.target.id === 'legalModal') { closeLegal(); return; }
       const el = e.target.closest('[data-action]');
       if (!el) return;
       const handler = CLICK_ACTIONS[el.dataset.action];
