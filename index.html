@@ -1021,6 +1021,10 @@
     function switchView(view) {
       document.getElementById('investorView').classList.toggle('hidden', view !== 'investor');
       document.getElementById('adminView').classList.toggle('hidden', view !== 'admin');
+      const active = 'px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white';
+      const idle = 'px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300';
+      document.getElementById('btnViewInvestor').className = view === 'investor' ? active : idle;
+      document.getElementById('btnViewAdmin').className = view === 'admin' ? active : idle;
       if (view === 'admin') openAdminLedger();
     }
 
@@ -1038,6 +1042,9 @@
 
       if (profile.role === 'admin') {
         document.getElementById('adminBanner').classList.remove('hidden');
+        switchView('admin');
+      } else {
+        switchView('investor');
       }
 
       const { data: tiers } = await sb.from('yield_tiers').select('*').order('min_months');
