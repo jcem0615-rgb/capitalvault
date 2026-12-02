@@ -267,6 +267,46 @@
     </main>
   </div>
 
+  <!-- REGISTRATION NOTICE -->
+  <div id="ndaModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+    <div class="glass rounded-2xl w-full max-w-2xl max-h-[92vh] overflow-auto p-6 space-y-4">
+      <div>
+        <h3 class="text-lg font-semibold text-white">Before you register</h3>
+        <p class="text-xs text-slate-400 mt-1">CapitalVault is a private, NDA-protected treasury. Please read how it works.</p>
+      </div>
+
+      <div class="space-y-3 text-xs text-slate-300">
+        <div class="p-3 rounded-xl bg-slate-900/80 border border-amber-500/25">
+          <p class="font-semibold text-amber-300 mb-1">1. The underlying ventures are confidential</p>
+          <p>The ventures, clients and technical deployments your capital is allocated to are not disclosed to you, during or after the lock-in. Your allocation is identified only by its Vault Reference ID. You agree not to seek out or pass on details of the underlying positions.</p>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
+          <p class="font-semibold text-sky-300 mb-1">2. Your capital is locked for the full term</p>
+          <p>Once the treasury verifies your deposit, your principal is locked until the maturity date for the term you chose. There is no early withdrawal in this application.</p>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
+          <p class="font-semibold text-emerald-300 mb-1">3. The yield is set by tier, not by you</p>
+          <p>Your monthly rate comes from the published tier for your term, and the vault recalculates the interest, tax and payout when you submit. The figures shown in the calculator are a preview of that same computation.</p>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
+          <p class="font-semibold text-rose-300 mb-1">4. 20% final withholding tax is deducted</p>
+          <p>BIR final withholding tax of 20% is deducted from gross interest. Every payout figure shown to you is already net of it.</p>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
+          <p class="font-semibold text-slate-200 mb-1">5. Deposits are verified, and may be rejected</p>
+          <p>Every deposit is checked against its transfer receipt before any capital is locked, and may be rejected with a reason shown to you. Identity verification (KYC) must be cleared before an allocation is locked.</p>
+        </div>
+      </div>
+
+      <p class="text-[11px] text-slate-500">Continuing records the date and time of your acceptance against your account.</p>
+
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button data-action="nda-decline" class="text-xs px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Decline</button>
+        <button data-action="nda-accept" class="text-xs px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">I Accept &mdash; Continue to Registration</button>
+      </div>
+    </div>
+  </div>
+
   <!-- RECEIPT VIEWER -->
   <div id="receiptModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70">
     <div class="glass rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-auto p-5 space-y-4">
@@ -296,6 +336,7 @@
     let currentUser = null;
     let currentProfile = null;
     let authMode = 'login';
+    let ndaAccepted = false;
     let durationUnit = 'months';
     let myPositions = [];
     let allInvestments = [];
@@ -336,6 +377,27 @@
       document.getElementById('tabLogin').className = mode === 'login' ? 'flex-1 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white' : 'flex-1 py-2 text-sm font-medium rounded-lg text-slate-400';
       document.getElementById('tabRegister').className = mode === 'register' ? 'flex-1 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white' : 'flex-1 py-2 text-sm font-medium rounded-lg text-slate-400';
       document.getElementById('authBtn').textContent = mode === 'login' ? 'Access Vault' : 'Register & Accept NDA';
+    }
+
+    // The register tab opens the notice first; the form is only revealed once
+    // it is accepted. Declining, dismissing or pressing Escape all count as
+    // declining and return to sign-in.
+    function openNdaNotice() {
+      if (ndaAccepted) { toggleAuthMode('register'); return; }
+      document.getElementById('ndaModal').classList.remove('hidden');
+    }
+
+    function acceptNda() {
+      ndaAccepted = true;
+      document.getElementById('ndaModal').classList.add('hidden');
+      document.getElementById('ndaCheck').checked = true;
+      toggleAuthMode('register');
+    }
+
+    function declineNda() {
+      document.getElementById('ndaModal').classList.add('hidden');
+      document.getElementById('ndaCheck').checked = false;
+      toggleAuthMode('login');
     }
 
     async function handleAuth(e) {
@@ -921,7 +983,9 @@
     }
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !document.getElementById('receiptModal').classList.contains('hidden')) closeReceipt();
+      if (e.key !== 'Escape') return;
+      if (!document.getElementById('receiptModal').classList.contains('hidden')) closeReceipt();
+      else if (!document.getElementById('ndaModal').classList.contains('hidden')) declineNda();
     });
 
     async function approveDeposit(id) {
@@ -1060,7 +1124,9 @@
     // JS context.
     const CLICK_ACTIONS = {
       'sign-out': () => signOut(),
-      'auth-mode': (el) => toggleAuthMode(el.dataset.mode),
+      'auth-mode': (el) => (el.dataset.mode === 'register' ? openNdaNotice() : toggleAuthMode('login')),
+      'nda-accept': () => acceptNda(),
+      'nda-decline': () => declineNda(),
       'switch-view': (el) => switchView(el.dataset.view),
       'set-unit': (el) => setUnit(el.dataset.unit),
       'submit-investment': () => submitInvestment(),
@@ -1084,6 +1150,7 @@
       // the backdrop closes the viewer only when the click lands on it
       // directly, which is why the panel inside needs no stopPropagation
       if (e.target.id === 'receiptModal') { closeReceipt(); return; }
+      if (e.target.id === 'ndaModal') { declineNda(); return; }
       const el = e.target.closest('[data-action]');
       if (!el) return;
       const handler = CLICK_ACTIONS[el.dataset.action];
