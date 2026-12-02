@@ -160,6 +160,20 @@
             <p id="investMsg" class="text-xs text-center"></p>
           </div>
 
+          <!-- Vault Support -->
+          <div class="lg:col-span-12 glass rounded-2xl p-6 space-y-4 order-last">
+            <div>
+              <h2 class="text-base font-semibold text-white">Vault Support</h2>
+              <p class="text-xs text-slate-400">A direct line to the treasury desk. <span id="supportStatus" class="text-slate-500"></span></p>
+            </div>
+            <div id="supportThread" class="space-y-2 max-h-72 overflow-y-auto p-3 rounded-xl bg-slate-900/80 border border-slate-800 text-xs"></div>
+            <div class="flex gap-2">
+              <input id="supportInput" type="text" maxlength="2000" placeholder="Ask the treasury desk…" class="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+              <button data-action="support-send" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white">Send</button>
+            </div>
+            <p id="supportMsg" class="text-xs"></p>
+          </div>
+
           <!-- Investor Vault Positions -->
           <div class="lg:col-span-7 glass rounded-2xl p-6">
             <h2 class="text-base font-semibold text-white mb-4">Your Sealed Vault Positions</h2>
@@ -170,6 +184,28 @@
 
       <!-- ADMIN VIEW -->
       <div id="adminView" class="hidden space-y-6">
+        <!-- Support Inbox -->
+        <div class="glass rounded-2xl p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-white">Support Inbox</h2>
+              <p class="text-xs text-slate-400">Investor messages, live. <span id="inboxStatus" class="text-slate-500"></span></p>
+            </div>
+            <button data-action="refresh-inbox" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-4 space-y-2 max-h-80 overflow-y-auto" id="inboxThreads"></div>
+            <div class="lg:col-span-8 space-y-3">
+              <div id="inboxThread" class="space-y-2 max-h-64 overflow-y-auto p-3 rounded-xl bg-slate-900/80 border border-slate-800 text-xs"></div>
+              <div class="flex gap-2">
+                <input id="inboxInput" type="text" maxlength="2000" placeholder="Reply to the selected investor…" class="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+                <button data-action="inbox-send" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white">Reply</button>
+              </div>
+              <p id="inboxMsg" class="text-xs"></p>
+            </div>
+          </div>
+        </div>
+
         <!-- Investor KYC Registry -->
         <div class="glass rounded-2xl p-6 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -342,6 +378,10 @@
     let allInvestments = [];
     let allProfiles = [];
     let kycFilter = 'pending';
+    let supportMessages = [];
+    let inboxMessages = [];
+    let activeThreadId = null;
+    let supportChannel = null;
     const AUDIT_PAGE_SIZE = 50;
     let auditFilter = 'all';
     let auditLimit = AUDIT_PAGE_SIZE;
@@ -590,6 +630,182 @@
       a.href = URL.createObjectURL(blob);
       a.download = `${row.vault_ref}-Certificate.txt`;
       a.click();
+    }
+
+    // ---- Support desk -------------------------------------------------
+    // One table, one subscription. RLS decides what each side receives, so
+    // an investor is only ever sent their own thread.
+
+    function supportBubble(m, viewerIsAdmin) {
+      const mine = viewerIsAdmin ? m.sender === 'admin' : m.sender === 'investor';
+      const who = m.sender === 'admin' ? 'Treasury Desk' : 'Investor';
+      return `<div class="flex ${mine ? 'justify-end' : 'justify-start'}">
+        <div class="max-w-[80%] px-3 py-2 rounded-xl ${mine
+          ? 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-100'
+          : 'bg-slate-800 border border-slate-700 text-slate-200'}">
+          <p class="text-[10px] uppercase tracking-wide mb-0.5 ${mine ? 'text-emerald-300' : 'text-slate-400'}">${who} &middot; ${new Date(m.created_at).toLocaleString('en-PH')}</p>
+          <p class="whitespace-pre-wrap break-words">${esc(m.body)}</p>
+        </div></div>`;
+    }
+
+    function renderSupportThread() {
+      const el = document.getElementById('supportThread');
+      el.innerHTML = supportMessages.length
+        ? supportMessages.map(m => supportBubble(m, false)).join('')
+        : '<p class="text-slate-500">No messages yet. Anything about your allocations — the treasury desk answers here.</p>';
+      el.scrollTop = el.scrollHeight;
+    }
+
+    async function loadSupportThread() {
+      if (!currentUser) return;
+      const { data, error } = await sb.from('support_messages').select('*')
+        .eq('investor_id', currentUser.id).order('created_at', { ascending: true });
+      if (error) {
+        document.getElementById('supportMsg').className = 'text-xs text-rose-400';
+        document.getElementById('supportMsg').textContent = 'Could not load support: ' + error.message;
+        return;
+      }
+      supportMessages = data || [];
+      renderSupportThread();
+    }
+
+    async function sendSupportMessage() {
+      const input = document.getElementById('supportInput');
+      const msg = document.getElementById('supportMsg');
+      const body = input.value.trim();
+      if (!body) return;
+      input.value = '';
+      msg.textContent = '';
+      const { error } = await sb.from('support_messages')
+        .insert({ investor_id: currentUser.id, sender: 'investor', body });
+      if (error) {
+        input.value = body;
+        msg.className = 'text-xs text-rose-400';
+        msg.textContent = 'Not sent: ' + error.message;
+        return;
+      }
+      loadSupportThread();
+    }
+
+    function renderInbox() {
+      const threads = new Map();
+      inboxMessages.forEach(m => {
+        if (!threads.has(m.investor_id)) threads.set(m.investor_id, []);
+        threads.get(m.investor_id).push(m);
+      });
+
+      const list = document.getElementById('inboxThreads');
+      if (!threads.size) {
+        list.innerHTML = '<p class="text-xs text-slate-500">No investor has written in yet.</p>';
+        document.getElementById('inboxThread').innerHTML =
+          '<p class="text-slate-500">Select a thread to read and reply.</p>';
+        return;
+      }
+
+      const ordered = [...threads.entries()].sort((a, b) =>
+        new Date(b[1][b[1].length - 1].created_at) - new Date(a[1][a[1].length - 1].created_at));
+
+      list.innerHTML = ordered.map(([id, msgs]) => {
+        const profile = allProfiles.find(p => p.id === id);
+        const last = msgs[msgs.length - 1];
+        const unread = msgs.filter(m => m.sender === 'investor' && !m.read_at).length;
+        const active = id === activeThreadId;
+        return `<button data-action="inbox-open" data-id="${esc(id)}"
+          class="w-full text-left p-3 rounded-xl border ${active
+            ? 'bg-emerald-600/15 border-emerald-500/40'
+            : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-white truncate">${esc(profile ? profile.full_name : id.slice(0, 8) + '…')}</span>
+            ${unread ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 shrink-0">${unread} new</span>` : ''}
+          </div>
+          <p class="text-[11px] text-slate-400 truncate mt-0.5">${last.sender === 'admin' ? 'You: ' : ''}${esc(last.body)}</p>
+          <p class="text-[10px] text-slate-500 mt-0.5">${new Date(last.created_at).toLocaleString('en-PH')}</p>
+        </button>`;
+      }).join('');
+
+      const el = document.getElementById('inboxThread');
+      if (!activeThreadId || !threads.has(activeThreadId)) {
+        el.innerHTML = '<p class="text-slate-500">Select a thread to read and reply.</p>';
+        return;
+      }
+      el.innerHTML = threads.get(activeThreadId).map(m => supportBubble(m, true)).join('');
+      el.scrollTop = el.scrollHeight;
+    }
+
+    async function loadSupportInbox() {
+      const { data, error } = await sb.from('support_messages').select('*')
+        .order('created_at', { ascending: true });
+      if (error) {
+        document.getElementById('inboxMsg').className = 'text-xs text-rose-400';
+        document.getElementById('inboxMsg').textContent = 'Could not load the inbox: ' + error.message;
+        return;
+      }
+      inboxMessages = data || [];
+      renderInbox();
+    }
+
+    async function openSupportThread(id) {
+      activeThreadId = id;
+      renderInbox();
+      const unread = inboxMessages.filter(m => m.investor_id === id && m.sender === 'investor' && !m.read_at);
+      if (!unread.length) return;
+      const stamp = new Date().toISOString();
+      await sb.from('support_messages').update({ read_at: stamp })
+        .eq('investor_id', id).eq('sender', 'investor').is('read_at', null);
+      unread.forEach(m => { m.read_at = stamp; });
+      renderInbox();
+    }
+
+    async function sendAdminReply() {
+      const input = document.getElementById('inboxInput');
+      const msg = document.getElementById('inboxMsg');
+      const body = input.value.trim();
+      if (!activeThreadId) {
+        msg.className = 'text-xs text-amber-300';
+        msg.textContent = 'Select a thread first.';
+        return;
+      }
+      if (!body) return;
+      input.value = '';
+      msg.textContent = '';
+      const { error } = await sb.from('support_messages')
+        .insert({ investor_id: activeThreadId, sender: 'admin', body });
+      if (error) {
+        input.value = body;
+        msg.className = 'text-xs text-rose-400';
+        msg.textContent = 'Not sent: ' + error.message;
+        return;
+      }
+      loadSupportInbox();
+    }
+
+    // A single channel feeds whichever side is on screen. Rows arriving for
+    // someone else's thread simply never reach this client.
+    function subscribeSupport() {
+      if (supportChannel) return;
+      supportChannel = sb.channel('support-desk')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages' }, (payload) => {
+          const row = payload.new;
+          if (currentProfile && currentProfile.role === 'admin') {
+            if (!inboxMessages.some(m => m.id === row.id)) inboxMessages.push(row);
+            renderInbox();
+          }
+          if (currentUser && row.investor_id === currentUser.id) {
+            if (!supportMessages.some(m => m.id === row.id)) supportMessages.push(row);
+            renderSupportThread();
+          }
+        })
+        .subscribe((status) => {
+          const live = status === 'SUBSCRIBED';
+          const label = live ? 'Live' : status.toLowerCase().replace(/_/g, ' ');
+          ['supportStatus', 'inboxStatus'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) {
+              el.textContent = live ? '● Live' : '○ ' + label;
+              el.className = live ? 'text-emerald-400' : 'text-slate-500';
+            }
+          });
+        });
     }
 
     const AUDIT_ACTION_SETS = {
@@ -983,6 +1199,10 @@
     }
 
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target instanceof Element) {
+        if (e.target.id === 'supportInput') { sendSupportMessage(); return; }
+        if (e.target.id === 'inboxInput') { sendAdminReply(); return; }
+      }
       if (e.key !== 'Escape') return;
       if (!document.getElementById('receiptModal').classList.contains('hidden')) closeReceipt();
       else if (!document.getElementById('ndaModal').classList.contains('hidden')) declineNda();
@@ -1080,6 +1300,7 @@
       await loadKycRegistry();
       await loadAllInvestments();
       await loadAuditLog();
+      await loadSupportInbox();
     }
 
     function switchView(view) {
@@ -1116,6 +1337,8 @@
 
       recalcPreview();
       loadInvestorPositions();
+      loadSupportThread();
+      subscribeSupport();
     });
 
     // Nothing in the markup is executable. Every control declares what it
@@ -1141,6 +1364,10 @@
       'disburse': (el) => markDisbursed(el.dataset.id),
       'audit-filter': (el) => setAuditFilter(el.dataset.filter),
       'refresh-audit': () => loadAuditLog(),
+      'support-send': () => sendSupportMessage(),
+      'inbox-send': () => sendAdminReply(),
+      'inbox-open': (el) => openSupportThread(el.dataset.id),
+      'refresh-inbox': () => loadSupportInbox(),
       'audit-more': () => loadMoreAudit(),
       'close-receipt': () => closeReceipt()
     };

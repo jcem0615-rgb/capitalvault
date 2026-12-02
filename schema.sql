@@ -245,3 +245,79 @@ revoke execute on function public.enforce_yield_tier() from public, anon, authen
 -- are evaluated with the privileges of the role running the query, so the
 -- policies in sections 8 and 11 that call it would fail with "permission
 -- denied for function is_admin" for every admin if it were revoked here.
+
+-- 16. Support Desk
+-- One thread per investor, carried live to the owner's portal by Realtime.
+-- An admin message is a row in that investor's thread with sender = 'admin',
+-- so there is no second table and no pairing to keep straight.
+create table if not exists public.support_messages (
+  id uuid default uuid_generate_v4() primary key,
+  investor_id uuid references public.profiles(id) on delete cascade not null,
+  sender text not null check (sender in ('investor', 'admin')),
+  body text not null check (length(btrim(body)) between 1 and 2000),
+  read_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+alter table public.support_messages enable row level security;
+
+drop policy if exists "Read own support thread; admins read all" on public.support_messages;
+create policy "Read own support thread; admins read all" on public.support_messages
+  for select using (investor_id = auth.uid() or public.is_admin());
+
+-- An investor may only post into their own thread, and only as themselves:
+-- without the sender check they could post a message that renders as support.
+drop policy if exists "Investors write their own thread" on public.support_messages;
+create policy "Investors write their own thread" on public.support_messages
+  for insert with check (investor_id = auth.uid() and sender = 'investor');
+
+drop policy if exists "Admins reply to any thread" on public.support_messages;
+create policy "Admins reply to any thread" on public.support_messages
+  for insert with check (public.is_admin() and sender = 'admin');
+
+drop policy if exists "Mark support messages read" on public.support_messages;
+create policy "Mark support messages read" on public.support_messages
+  for update using (investor_id = auth.uid() or public.is_admin())
+  with check (investor_id = auth.uid() or public.is_admin());
+
+-- The update policy exists so either side can set read_at. Everything else
+-- about a message is history: this keeps the thread an honest record rather
+-- than something either party can rewrite after the fact.
+create or replace function public.support_message_is_append_only()
+returns trigger as $$
+begin
+  if new.investor_id is distinct from old.investor_id
+     or new.sender  is distinct from old.sender
+     or new.body    is distinct from old.body
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Only read_at may be changed on a support message'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+drop trigger if exists support_message_append_only on public.support_messages;
+create trigger support_message_append_only
+  before update on public.support_messages
+  for each row execute function public.support_message_is_append_only();
+
+revoke execute on function public.support_message_is_append_only()
+  from public, anon, authenticated;
+
+create index if not exists support_messages_thread_idx
+  on public.support_messages (investor_id, created_at desc);
+
+-- Carry inserts to subscribed clients. Realtime applies the policies above,
+-- so an investor is only ever sent their own thread.
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables
+                      where pubname = 'supabase_realtime'
+                        and schemaname = 'public'
+                        and tablename = 'support_messages')
+  then
+    alter publication supabase_realtime add table public.support_messages;
+  end if;
+end $$;
