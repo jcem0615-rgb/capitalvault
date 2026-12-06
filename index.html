@@ -201,6 +201,34 @@
 
       <!-- ADMIN VIEW -->
       <div id="adminView" class="hidden space-y-6">
+        <!-- Withdrawal Requests -->
+        <div class="glass rounded-2xl p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-white">Withdrawal Requests</h2>
+              <p class="text-xs text-slate-400">Approving one disburses the allocation. <span id="withdrawCount" class="text-amber-300"></span></p>
+            </div>
+            <button data-action="refresh-withdrawals" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">Refresh</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-2.5">Requested</th>
+                  <th>Investor</th>
+                  <th>Vault ID</th>
+                  <th>Amount</th>
+                  <th>Payout To</th>
+                  <th>Status</th>
+                  <th>Decision</th>
+                </tr>
+              </thead>
+              <tbody id="withdrawTableBody" class="divide-y divide-slate-800/80"></tbody>
+            </table>
+          </div>
+          <p id="withdrawAdminMsg" class="text-xs"></p>
+        </div>
+
         <!-- Support Inbox -->
         <div class="glass rounded-2xl p-6 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -324,6 +352,36 @@
       <button data-action="legal-open" data-doc="terms" class="hover:text-slate-300 underline">Terms of Use</button>
       <span>CapitalVault &middot; allocations are tracked by Vault Reference ID only</span>
     </footer>
+  </div>
+
+  <!-- WITHDRAWAL REQUEST -->
+  <div id="withdrawModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+    <div class="glass rounded-2xl w-full max-w-lg p-6 space-y-4">
+      <div>
+        <h3 class="text-base font-semibold text-white">Request Withdrawal</h3>
+        <p id="withdrawMeta" class="text-xs text-slate-400 mt-1"></p>
+      </div>
+      <div id="withdrawEarly" class="hidden p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+        This allocation has not reached maturity. Early release is at the treasury's discretion and may be declined.
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Payout Channel</label>
+        <select id="withdrawMethod" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm">
+          <option value="GCash">GCash</option>
+          <option value="Maya">Maya</option>
+          <option value="InstaPay / PESONet">InstaPay / PESONet Bank Transfer</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Account Name &amp; Number</label>
+        <input id="withdrawReference" type="text" maxlength="200" placeholder="Juan Dela Cruz &middot; 0917 000 0000" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm" />
+      </div>
+      <p id="withdrawMsg" class="text-xs"></p>
+      <div class="flex items-center justify-end gap-2">
+        <button data-action="withdraw-cancel" class="text-xs px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Cancel</button>
+        <button data-action="withdraw-submit" class="text-xs px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">Submit Request</button>
+      </div>
+    </div>
   </div>
 
   <!-- LEGAL -->
@@ -487,6 +545,9 @@
     let inboxMessages = [];
     let activeThreadId = null;
     let supportChannel = null;
+    let myWithdrawals = [];
+    let allWithdrawals = [];
+    let withdrawTarget = null;
     const AUDIT_PAGE_SIZE = 50;
     let auditFilter = 'all';
     let auditLimit = AUDIT_PAGE_SIZE;
@@ -689,6 +750,7 @@
         .order('created_at', { ascending: false });
 
       myPositions = data || [];
+      await loadMyWithdrawals();
       let sumP = 0, sumNetInt = 0, sumTotal = 0;
       const container = document.getElementById('investorPositions');
       if (!data || data.length === 0) {
@@ -718,6 +780,15 @@
                 <p class="text-xs text-slate-400">${rejected ? 'Payout' : 'Net Payout'}</p>
                 <p class="font-bold ${rejected ? 'text-slate-500' : 'text-emerald-400'}">${rejected ? '—' : php(row.net_payout_php)}</p>
                 ${row.status === 'locked' ? `<button data-action="download-cert" data-id="${esc(row.id)}" class="mt-1 text-[11px] underline text-sky-400">Download Certificate</button>` : ''}
+                ${(() => {
+                  const req = myWithdrawals.find(w => w.investment_id === row.id &&
+                    (w.status === 'pending' || w.status === 'declined'));
+                  if (req && req.status === 'pending') return `<p class="mt-1 text-[11px] text-amber-300">Withdrawal requested</p>`;
+                  if (req && req.status === 'declined') return `<p class="mt-1 text-[11px] text-rose-300">Withdrawal declined — ${esc(req.decline_reason || 'no reason recorded')}</p>`;
+                  if (['locked', 'matured'].includes(row.status))
+                    return `<button data-action="withdraw-open" data-id="${esc(row.id)}" class="mt-1 block ml-auto text-[11px] underline text-emerald-400">Request Withdrawal</button>`;
+                  return '';
+                })()}
               </div>
             </div>
           `;
@@ -750,6 +821,169 @@
       a.href = URL.createObjectURL(blob);
       a.download = `${row.vault_ref}-Certificate.txt`;
       a.click();
+    }
+
+    // ---- Withdrawals ---------------------------------------------------
+    // The investor asks; the amount is read off the allocation by the
+    // database, not sent from here.
+
+    const WITHDRAWAL_STYLES = {
+      pending:  'bg-amber-500/15 text-amber-300 border border-amber-500/30',
+      approved: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+      declined: 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+    };
+
+    function withdrawalChip(status) {
+      const st = status || 'pending';
+      return `<span class="text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wide whitespace-nowrap ${WITHDRAWAL_STYLES[st] || WITHDRAWAL_STYLES.pending}">${esc(st)}</span>`;
+    }
+
+    async function loadMyWithdrawals() {
+      if (!currentUser) return;
+      const { data } = await sb.from('withdrawal_requests').select('*')
+        .eq('investor_id', currentUser.id).order('created_at', { ascending: false });
+      myWithdrawals = data || [];
+    }
+
+    function openWithdrawal(investmentId) {
+      const inv = myPositions.find(r => r.id === investmentId);
+      if (!inv) return;
+      withdrawTarget = inv;
+      const early = inv.maturity_date && new Date(inv.maturity_date) > new Date();
+      document.getElementById('withdrawMeta').textContent =
+        `${inv.vault_ref} • ${php(inv.net_payout_php)} • matures ${inv.maturity_date ? new Date(inv.maturity_date).toLocaleDateString('en-PH') : 'not set'}`;
+      document.getElementById('withdrawEarly').classList.toggle('hidden', !early);
+      document.getElementById('withdrawReference').value = '';
+      document.getElementById('withdrawMsg').textContent = '';
+      document.getElementById('withdrawModal').classList.remove('hidden');
+    }
+
+    function closeWithdrawal() {
+      document.getElementById('withdrawModal').classList.add('hidden');
+      withdrawTarget = null;
+    }
+
+    async function submitWithdrawal() {
+      if (!withdrawTarget) return;
+      const msg = document.getElementById('withdrawMsg');
+      const reference = document.getElementById('withdrawReference').value.trim();
+      if (!reference) {
+        msg.className = 'text-xs text-rose-400';
+        msg.textContent = 'Give the account the payout should go to.';
+        return;
+      }
+
+      const { error } = await sb.from('withdrawal_requests').insert({
+        investment_id: withdrawTarget.id,
+        investor_id: currentUser.id,
+        payout_method: document.getElementById('withdrawMethod').value,
+        payout_reference: reference
+      });
+
+      if (error) {
+        msg.className = 'text-xs text-rose-400';
+        msg.textContent = 'Not submitted: ' + error.message;
+        return;
+      }
+
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        investment_id: withdrawTarget.id,
+        action: 'WITHDRAWAL_REQUESTED',
+        metadata: { vault_ref: withdrawTarget.vault_ref, payout_method: document.getElementById('withdrawMethod').value }
+      });
+
+      closeWithdrawal();
+      await loadMyWithdrawals();
+      loadInvestorPositions();
+      refreshLedgerIfOpen();
+    }
+
+    function renderWithdrawals() {
+      const tbody = document.getElementById('withdrawTableBody');
+      const pending = allWithdrawals.filter(w => w.status === 'pending').length;
+      document.getElementById('withdrawCount').textContent =
+        pending ? `${pending} awaiting decision.` : 'Nothing awaiting a decision.';
+
+      if (!allWithdrawals.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-4 text-center text-slate-500">No withdrawal has been requested yet.</td></tr>`;
+        return;
+      }
+
+      const ordered = [...allWithdrawals].sort((a, b) =>
+        (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) ||
+        new Date(b.created_at) - new Date(a.created_at));
+
+      tbody.innerHTML = ordered.map(w => {
+        const profile = allProfiles.find(p => p.id === w.investor_id);
+        const inv = allInvestments.find(i => i.id === w.investment_id);
+        return `
+        <tr>
+          <td class="py-3 text-slate-400 whitespace-nowrap">${new Date(w.created_at).toLocaleString('en-PH')}</td>
+          <td class="text-slate-200">${esc(profile ? profile.full_name : w.investor_id.slice(0, 8) + '…')}</td>
+          <td class="font-mono text-slate-300">${esc(inv ? inv.vault_ref : '—')}</td>
+          <td class="text-emerald-400 font-semibold whitespace-nowrap">${php(w.amount_php)}${w.is_early ? ' <span class="text-[10px] text-amber-300">EARLY</span>' : ''}</td>
+          <td>${esc(w.payout_method)}<br><span class="text-slate-400">${esc(w.payout_reference)}</span></td>
+          <td>${withdrawalChip(w.status)}${w.decline_reason ? `<br><span class="text-[10px] text-rose-300">${esc(w.decline_reason)}</span>` : ''}</td>
+          <td class="space-x-1 whitespace-nowrap">
+            ${w.status === 'pending' ? `<button data-action="withdraw-approve" data-id="${esc(w.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white">Approve &amp; Disburse</button>` : ''}
+            ${w.status === 'pending' ? `<button data-action="withdraw-decline" data-id="${esc(w.id)}" class="px-2 py-1 rounded bg-rose-600 text-white">Decline</button>` : ''}
+          </td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function loadWithdrawals() {
+      const { data, error } = await sb.from('withdrawal_requests').select('*')
+        .order('created_at', { ascending: false });
+      if (error) {
+        document.getElementById('withdrawAdminMsg').className = 'text-xs text-rose-400';
+        document.getElementById('withdrawAdminMsg').textContent = 'Could not load withdrawals: ' + error.message;
+        return;
+      }
+      allWithdrawals = data || [];
+      renderWithdrawals();
+    }
+
+    async function decideWithdrawal(id, decision) {
+      const w = allWithdrawals.find(x => x.id === id);
+      if (!w) return;
+      const profile = allProfiles.find(p => p.id === w.investor_id);
+      const who = profile ? profile.full_name : 'this investor';
+      const msg = document.getElementById('withdrawAdminMsg');
+      const patch = { status: decision, decided_by: currentUser.id };
+
+      if (decision === 'approved') {
+        if (!confirm(`Release ${php(w.amount_php)} to ${who}?\n\n${w.payout_method} — ${w.payout_reference}\n\nThis marks the allocation disbursed and cannot be undone here.`)) return;
+      } else {
+        const reason = prompt(`Decline this withdrawal for ${who}?\n\nGive a reason — the investor sees it:`);
+        if (reason === null) return;
+        if (!reason.trim()) { alert('A reason is required to decline a withdrawal.'); return; }
+        patch.decline_reason = reason.trim();
+      }
+
+      const { error } = await sb.from('withdrawal_requests').update(patch).eq('id', id);
+      if (error) {
+        msg.className = 'text-xs text-rose-400';
+        msg.textContent = 'Could not record that: ' + error.message;
+        return;
+      }
+
+      await sb.from('audit_logs').insert({
+        actor_id: currentUser.id,
+        investment_id: w.investment_id,
+        action: decision === 'approved' ? 'WITHDRAWAL_APPROVED' : 'WITHDRAWAL_DECLINED',
+        metadata: { investor_id: w.investor_id, amount: w.amount_php, is_early: w.is_early,
+                    reason: patch.decline_reason || undefined }
+      });
+
+      await loadWithdrawals();
+      loadAllInvestments();
+      refreshLedgerIfOpen();
+      msg.className = 'text-xs text-emerald-400';
+      msg.textContent = decision === 'approved'
+        ? `${php(w.amount_php)} released and the allocation marked disbursed.`
+        : 'Declined, with the reason recorded.';
     }
 
     // ---- Support desk -------------------------------------------------
@@ -929,7 +1163,8 @@
     }
 
     const AUDIT_ACTION_SETS = {
-      deposits: ['DEPOSIT_SUBMITTED', 'DEPOSIT_APPROVED_AND_LOCKED', 'DEPOSIT_REJECTED', 'MATURITY_PAYOUT_DISBURSED'],
+      deposits: ['DEPOSIT_SUBMITTED', 'DEPOSIT_APPROVED_AND_LOCKED', 'DEPOSIT_REJECTED', 'MATURITY_PAYOUT_DISBURSED',
+                 'WITHDRAWAL_REQUESTED', 'WITHDRAWAL_APPROVED', 'WITHDRAWAL_DECLINED'],
       kyc: ['KYC_VERIFIED', 'KYC_REJECTED', 'KYC_PENDING',
             'ID_DOCUMENT_UPLOADED', 'ID_DOCUMENT_VIEWED', 'ID_DOCUMENT_VIEW_FAILED'],
       receipts: ['RECEIPT_VIEWED', 'RECEIPT_VIEW_FAILED']
@@ -939,6 +1174,9 @@
       DEPOSIT_SUBMITTED: 'bg-sky-500/15 text-sky-300',
       DEPOSIT_APPROVED_AND_LOCKED: 'bg-emerald-500/15 text-emerald-300',
       DEPOSIT_REJECTED: 'bg-rose-500/15 text-rose-300',
+      WITHDRAWAL_REQUESTED: 'bg-amber-500/15 text-amber-300',
+      WITHDRAWAL_APPROVED: 'bg-emerald-500/15 text-emerald-300',
+      WITHDRAWAL_DECLINED: 'bg-rose-500/15 text-rose-300',
       MATURITY_PAYOUT_DISBURSED: 'bg-emerald-500/15 text-emerald-300',
       KYC_VERIFIED: 'bg-emerald-500/15 text-emerald-300',
       KYC_REJECTED: 'bg-rose-500/15 text-rose-300',
@@ -985,6 +1223,10 @@
       }
       if (row.action.startsWith('RECEIPT_')) {
         return [m.outcome, m.detail].filter(Boolean).join(' — ') || '—';
+      }
+      if (row.action.startsWith('WITHDRAWAL_')) {
+        return [m.amount != null ? php(m.amount) : null, m.is_early ? 'early release' : null, m.reason]
+          .filter(Boolean).join(' — ') || '—';
       }
       if (row.action === 'DEPOSIT_REJECTED') {
         return m.reason ? `${php(m.principal)} — ${m.reason}` : '—';
@@ -1428,7 +1670,8 @@
         if (e.target.id === 'inboxInput') { sendAdminReply(); return; }
       }
       if (e.key !== 'Escape') return;
-      if (!document.getElementById('legalModal').classList.contains('hidden')) closeLegal();
+      if (!document.getElementById('withdrawModal').classList.contains('hidden')) closeWithdrawal();
+      else if (!document.getElementById('legalModal').classList.contains('hidden')) closeLegal();
       else if (!document.getElementById('receiptModal').classList.contains('hidden')) closeReceipt();
       else if (!document.getElementById('ndaModal').classList.contains('hidden')) declineNda();
     });
@@ -1526,6 +1769,7 @@
       await loadAllInvestments();
       await loadAuditLog();
       await loadSupportInbox();
+      await loadWithdrawals();
     }
 
     function switchView(view) {
@@ -1590,6 +1834,12 @@
       'view-receipt': (el) => viewReceipt(el.dataset.id),
       'view-id': (el) => viewIdDocument(el.dataset.id),
       'upload-id': () => uploadIdDocument(),
+      'withdraw-open': (el) => openWithdrawal(el.dataset.id),
+      'withdraw-cancel': () => closeWithdrawal(),
+      'withdraw-submit': () => submitWithdrawal(),
+      'withdraw-approve': (el) => decideWithdrawal(el.dataset.id, 'approved'),
+      'withdraw-decline': (el) => decideWithdrawal(el.dataset.id, 'declined'),
+      'refresh-withdrawals': () => loadWithdrawals(),
       'approve-deposit': (el) => approveDeposit(el.dataset.id),
       'reject-deposit': (el) => rejectDeposit(el.dataset.id),
       'disburse': (el) => markDisbursed(el.dataset.id),
@@ -1610,6 +1860,7 @@
       if (e.target.id === 'receiptModal') { closeReceipt(); return; }
       if (e.target.id === 'ndaModal') { declineNda(); return; }
       if (e.target.id === 'legalModal') { closeLegal(); return; }
+      if (e.target.id === 'withdrawModal') { closeWithdrawal(); return; }
       const el = e.target.closest('[data-action]');
       if (!el) return;
       const handler = CLICK_ACTIONS[el.dataset.action];

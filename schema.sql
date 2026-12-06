@@ -360,3 +360,103 @@ create policy "Investors replace own ID document" on storage.objects
     bucket_id = 'kyc-documents'
     and auth.uid()::text = (storage.foldername(name))[1]
   );
+
+-- 18. Withdrawal Requests
+-- Disbursement was admin-initiated with no way for an investor to ask. This
+-- is the request, and like the yield figures the money is not the client's
+-- to state: the trigger reads the payout off the allocation itself.
+create table if not exists public.withdrawal_requests (
+  id uuid default uuid_generate_v4() primary key,
+  investment_id uuid references public.vault_investments(id) on delete cascade not null,
+  investor_id uuid references public.profiles(id) on delete restrict not null,
+  amount_php numeric(14,2) not null default 0,
+  payout_method text not null,
+  payout_reference text not null,
+  is_early boolean not null default false,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'declined')),
+  decided_by uuid references public.profiles(id),
+  decided_at timestamptz,
+  decline_reason text,
+  created_at timestamptz not null default now()
+);
+
+-- One open request per allocation, so a refresh cannot queue two payouts.
+create unique index if not exists withdrawal_requests_one_pending_idx
+  on public.withdrawal_requests (investment_id) where status = 'pending';
+
+create index if not exists withdrawal_requests_status_idx
+  on public.withdrawal_requests (status, created_at desc);
+
+alter table public.withdrawal_requests enable row level security;
+
+drop policy if exists "Investors see own withdrawals; admins see all" on public.withdrawal_requests;
+create policy "Investors see own withdrawals; admins see all" on public.withdrawal_requests
+  for select using (investor_id = auth.uid() or public.is_admin());
+
+drop policy if exists "Investors request their own withdrawals" on public.withdrawal_requests;
+create policy "Investors request their own withdrawals" on public.withdrawal_requests
+  for insert with check (investor_id = auth.uid());
+
+drop policy if exists "Only admins decide withdrawals" on public.withdrawal_requests;
+create policy "Only admins decide withdrawals" on public.withdrawal_requests
+  for update using (public.is_admin());
+
+-- The amount, the early flag and the opening status all come from the
+-- allocation, not from the request. An allocation that is still pending
+-- verification, already disbursed or rejected cannot be withdrawn at all.
+create or replace function public.enforce_withdrawal_request()
+returns trigger as $$
+declare
+  inv public.vault_investments%rowtype;
+begin
+  select * into inv from public.vault_investments where id = new.investment_id;
+
+  if inv.id is null then
+    raise exception 'No such allocation' using errcode = 'check_violation';
+  end if;
+  if inv.investor_id is distinct from new.investor_id then
+    raise exception 'That allocation belongs to another investor' using errcode = 'check_violation';
+  end if;
+  if inv.status not in ('locked', 'matured') then
+    raise exception 'A % allocation cannot be withdrawn', inv.status using errcode = 'check_violation';
+  end if;
+
+  new.amount_php    := inv.net_payout_php;
+  new.is_early      := (inv.maturity_date is not null and inv.maturity_date > now());
+  new.status        := 'pending';
+  new.decided_by    := null;
+  new.decided_at    := null;
+  new.decline_reason := null;
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+drop trigger if exists enforce_withdrawal_request_before_insert on public.withdrawal_requests;
+create trigger enforce_withdrawal_request_before_insert
+  before insert on public.withdrawal_requests
+  for each row execute function public.enforce_withdrawal_request();
+
+-- Approving a withdrawal is what disburses the allocation, in the same
+-- transaction, so the two can never disagree.
+create or replace function public.apply_withdrawal_decision()
+returns trigger as $$
+begin
+  if new.status is distinct from old.status and new.status in ('approved', 'declined') then
+    new.decided_at := coalesce(new.decided_at, now());
+  end if;
+  if new.status = 'approved' and old.status is distinct from 'approved' then
+    update public.vault_investments
+       set status = 'disbursed', disbursed_at = now()
+     where id = new.investment_id;
+  end if;
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public, pg_temp;
+
+drop trigger if exists apply_withdrawal_decision_before_update on public.withdrawal_requests;
+create trigger apply_withdrawal_decision_before_update
+  before update on public.withdrawal_requests
+  for each row execute function public.apply_withdrawal_decision();
+
+revoke execute on function public.enforce_withdrawal_request() from public, anon, authenticated;
+revoke execute on function public.apply_withdrawal_decision() from public, anon, authenticated;
