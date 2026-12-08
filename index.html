@@ -66,6 +66,10 @@
           <input id="ndaCheck" type="checkbox" class="mt-0.5" />
           <label for="ndaCheck">I agree to the Non-Disclosure Agreement (NDA) and acknowledge that project destinations remain confidential throughout the lock-in period.</label>
         </div>
+        <div id="captchaBox" class="hidden">
+          <div id="captchaWidget"></div>
+          <p id="captchaMsg" class="text-[11px] text-amber-300 mt-1"></p>
+        </div>
         <button type="submit" id="authBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm text-white">Access Vault</button>
         <p id="authMsg" class="text-xs text-center text-rose-400"></p>
       </form>
@@ -532,6 +536,17 @@
     const SUPABASE_ANON_KEY = 'sb_publishable_BS9QBOPKWLSvpIjGEtARDQ_1YvRorT3';
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+    // CAPTCHA. Supabase enforces this server-side once it is switched on in
+    // Authentication -> Settings -> Enable CAPTCHA protection, where the
+    // SECRET key goes. Only the public sitekey belongs here. Leave it empty
+    // and the app behaves exactly as it does with no captcha at all, so this
+    // can ship before the dashboard side is done.
+    //
+    // Supabase applies the check to sign-in as well as sign-up, which is why
+    // the widget sits in the shared form rather than in the register fields.
+    const CAPTCHA_PROVIDER = 'turnstile';   // 'turnstile' or 'hcaptcha'
+    const CAPTCHA_SITEKEY = '';
+
     let currentUser = null;
     let currentProfile = null;
     let authMode = 'login';
@@ -606,6 +621,62 @@
       toggleAuthMode('login');
     }
 
+    const CAPTCHA_SCRIPTS = {
+      turnstile: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
+      hcaptcha: 'https://js.hcaptcha.com/1/api.js?render=explicit'
+    };
+    let captchaWidgetId = null;
+    let captchaToken = '';
+
+    function captchaEnabled() {
+      return !!CAPTCHA_SITEKEY && !!CAPTCHA_SCRIPTS[CAPTCHA_PROVIDER];
+    }
+
+    function captchaApi() {
+      return CAPTCHA_PROVIDER === 'hcaptcha' ? window.hcaptcha : window.turnstile;
+    }
+
+    function loadCaptcha() {
+      if (!captchaEnabled()) return;
+      document.getElementById('captchaBox').classList.remove('hidden');
+      const el = document.createElement('script');
+      el.src = CAPTCHA_SCRIPTS[CAPTCHA_PROVIDER];
+      el.async = true;
+      el.defer = true;
+      el.onload = renderCaptcha;
+      el.onerror = () => {
+        document.getElementById('captchaMsg').textContent =
+          'The verification challenge could not be loaded. Check your connection and reload.';
+      };
+      document.head.appendChild(el);
+    }
+
+    function renderCaptcha() {
+      const api = captchaApi();
+      if (!api || captchaWidgetId !== null) return;
+      try {
+        captchaWidgetId = api.render('#captchaWidget', {
+          sitekey: CAPTCHA_SITEKEY,
+          theme: 'dark',
+          callback: (token) => { captchaToken = token; document.getElementById('captchaMsg').textContent = ''; },
+          'expired-callback': () => { captchaToken = ''; },
+          'error-callback': () => { captchaToken = ''; }
+        });
+      } catch (e) {
+        document.getElementById('captchaMsg').textContent = 'Verification failed to start: ' + e.message;
+      }
+    }
+
+    // Tokens are single use: whatever the outcome, the next attempt needs a
+    // fresh one, or the second try fails with a stale-token error.
+    function resetCaptcha() {
+      captchaToken = '';
+      const api = captchaApi();
+      if (api && captchaWidgetId !== null) {
+        try { api.reset(captchaWidgetId); } catch (e) {}
+      }
+    }
+
     function showLegal(doc) {
       const privacy = doc !== 'terms';
       document.getElementById('legalPrivacy').classList.toggle('hidden', !privacy);
@@ -628,8 +699,16 @@
       const email = document.getElementById('email').value.trim();
       const password = document.getElementById('password').value;
 
+      if (captchaEnabled() && !captchaToken) {
+        msg.className = 'text-xs text-center text-amber-300';
+        msg.textContent = 'Complete the verification challenge first.';
+        return;
+      }
+      const verification = captchaEnabled() ? { captchaToken } : {};
+
       if (authMode === 'register') {
         if (!document.getElementById('ndaCheck').checked) {
+          msg.className = 'text-xs text-center text-rose-400';
           msg.textContent = 'You must accept the NDA to register.';
           return;
         }
@@ -638,14 +717,24 @@
         const { error } = await sb.auth.signUp({
           email,
           password,
-          options: { data: { full_name: fullName, phone } }
+          options: Object.assign({ data: { full_name: fullName, phone } }, verification)
         });
-        if (error) { msg.textContent = error.message; return; }
+        resetCaptcha();
+        if (error) {
+          msg.className = 'text-xs text-center text-rose-400';
+          msg.textContent = error.message;
+          return;
+        }
         msg.className = 'text-xs text-center text-emerald-400';
         msg.textContent = 'Registration successful. Check email or sign in now.';
       } else {
-        const { error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) msg.textContent = error.message;
+        const { error } = await sb.auth.signInWithPassword(
+          Object.assign({ email, password }, captchaEnabled() ? { options: verification } : {}));
+        resetCaptcha();
+        if (error) {
+          msg.className = 'text-xs text-center text-rose-400';
+          msg.textContent = error.message;
+        }
       }
     }
 
@@ -1874,6 +1963,8 @@
     document.addEventListener('submit', (e) => {
       if (e.target instanceof Element && e.target.id === 'authForm') handleAuth(e);
     });
+
+    loadCaptcha();
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
